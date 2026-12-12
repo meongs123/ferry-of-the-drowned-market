@@ -213,7 +213,7 @@ function drawCombatScreen(ctx, hits, ui, time) {
     const ex = slots[i] || 920;
     const isBoss = enemy.id === 'undertaker';
     const scale = isBoss ? 0.9 : 1.0;
-    const ey = waterY - 80 + (enemy.id === 'undertaker' ? 40 : 0);
+    const ey = waterY - 80 + (enemy.id === 'undertaker' ? 26 : 0);
     drawEnemyFigure(ctx, enemy.art, ex, ey, scale, time, Math.max(0, enemy.flash || 0));
     if (ui.selectedTarget === enemy.uid) {
       ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3; ctx.setLineDash([9, 7]);
@@ -239,7 +239,7 @@ function drawCombatScreen(ctx, hits, ui, time) {
     if (enemy.marked > 0) eStatuses.push([`🏷 Marked +${enemy.marked}`, '#ffd76a']);
     if (enemy.strength > 0) eStatuses.push([`💪 +${enemy.strength}`, '#ff9a8a']);
     if (enemy.phase === 2) eStatuses.push(['🫧 PHASE 2', '#ff8a7a']);
-    statusChips(ctx, ex - 92, ey + 70, eStatuses);
+    statusChips(ctx, isBoss ? ex - 300 : ex - 92, ey + 70, eStatuses);
   });
   // energy lantern orbs (big)
   for (let i = 0; i < Math.max(3, p.energy); i++) {
@@ -399,7 +399,7 @@ function drawMapScreen(ctx, hits, ui, time) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = NODE_COLORS[node.type]; ctx.lineWidth = isCurrent ? 6 : 4; ctx.stroke();
     text(ctx, NODE_ICONS[node.type], x, y + 2, node.type === 'boss' ? 40 : 31);
-    text(ctx, nodeLabel(node.type), x, y + r + 20, 15.5, isReachable ? '#ffd76a' : '#c8d2e4');
+    text(ctx, nodeLabel(node.type), x, node.type === 'boss' ? y - r - 20 : y + r + 20, 15.5, isReachable ? '#ffd76a' : '#c8d2e4');
     if (isCurrent) text(ctx, '⛵ you', x, y - r - 18, 17, '#ffd76a');
     if (isReachable) hits.push({ x: x - r - 8, y: y - r - 8, w: (r + 8) * 2, h: (r + 8) * 2, action: 'mapNode', data: node.id });
   }

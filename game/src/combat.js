@@ -11,7 +11,7 @@ export const MAX_CARDS_PER_TURN = 12;
 export const HAND_SIZE = 5;
 export const BASE_ENERGY = 3;
 
-export function createCombat({ deck, hp, maxHp, relics = [], enemyIds, rng, floor = 0, isBoss = false }) {
+export function createCombat({ deck, hp, maxHp, relics = [], enemyIds, rng, floor = 0, isBoss = false, corkSpent = false }) {
   const enemies = enemyIds.map((id, i) => {
     const def = ENEMY_DEFINITIONS[id];
     const scale = 1 + floor * 0.045;
@@ -31,7 +31,7 @@ export function createCombat({ deck, hp, maxHp, relics = [], enemyIds, rng, floo
     hand: [], discardPile: [], exhaustPile: [],
     tide: 'high', nextTide: 'low', turn: 1,
     ballastUsed: false, ballastHeavyThisTurn: false, cardsPlayedThisTurn: 0,
-    retainHand: false, powers: {}, goldEarned: 0, corkUsed: false,
+    retainHand: false, powers: {}, goldEarned: 0, corkUsed: !!corkSpent, // once per RUN, seeded from run.corkSpent
     events: [], log: [], over: false, won: false, firstTurnEnergyBonus: 0,
   };
   if (relics.includes('iron_keel')) state.player.block += 10;
@@ -107,8 +107,9 @@ function checkBossPhase(state, enemy) {
     pushEvent(state, { type: 'phase', name: enemy.name });
   }
 }
-function damagePlayer(state, amount) {
+function damagePlayer(state, amount, { ignoreWet = false } = {}) {
   const p = state.player;
+  if (!ignoreWet && amount > 0 && p.wet > 0) amount += 2; // Wet: +2 damage per hit taken
   const blocked = Math.min(p.block, amount);
   p.block -= blocked;
   p.hp -= (amount - blocked);
@@ -185,6 +186,11 @@ export function playCard(state, handIndex, targetUid) {
     const idx = state.rng.nextInt(state.exhaustPile.length);
     state.hand.push(state.exhaustPile.splice(idx, 1)[0]);
   }
+  if (fx.discardDraw) {
+    const discarded = state.hand.length;
+    state.discardPile.push(...state.hand); state.hand = [];
+    drawCards(state, discarded + fx.discardDraw);
+  }
   if (fx.draw) drawCards(state, fx.draw);
   if (def.role === 'power' || fx.exhaust) exhaustCard(state, card);
   else state.discardPile.push(card);
@@ -226,7 +232,7 @@ export function endTurn(state) {
   // Sinking: the hull takes water unless heavy ballast went over this turn.
   if (p.sinking > 0 && !state.ballastHeavyThisTurn) {
     state.log.push(`Sinking! The ferry takes ${p.sinking} damage.`);
-    damagePlayer(state, p.sinking);
+    damagePlayer(state, p.sinking, { ignoreWet: true });
     if (state.over) return;
   }
   if (!state.retainHand) { state.discardPile.push(...state.hand); state.hand = []; }

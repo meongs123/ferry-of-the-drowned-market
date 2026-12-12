@@ -401,6 +401,48 @@ export function drawEnemyFigure(ctx, art, x, y, scale, time, flash = 0) {
       eyes(ctx, 3, -118, 6, '#35507a');
       ctx.strokeStyle = '#35507a'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(3, -104); ctx.quadraticCurveTo(3, -96, 3, -92); ctx.stroke();
+      // dark hair strands escaping the veil
+      ctx.strokeStyle = 'rgba(38,44,66,0.85)'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+      for (const hx of [-13, -8, 14, 19]) {
+        ctx.beginPath(); ctx.moveTo(hx, -126);
+        ctx.quadraticCurveTo(hx + (hx < 0 ? -5 : 5), -96, hx + (hx < 0 ? -2 : 2), -70); ctx.stroke();
+      }
+      // fringed mourning shawl over the shoulders, patterned band + brooch
+      const shawl = ctx.createLinearGradient(0, -104, 0, -34);
+      shawl.addColorStop(0, '#3d4a6e'); shawl.addColorStop(1, '#27324e');
+      ctx.fillStyle = shawl;
+      ctx.beginPath(); ctx.moveTo(-30, -96); ctx.quadraticCurveTo(3, -112, 34, -94);
+      ctx.quadraticCurveTo(26, -52, 4, -34); ctx.quadraticCurveTo(-20, -50, -30, -96); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(201,161,60,0.8)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(-27, -88); ctx.quadraticCurveTo(3, -102, 31, -86); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-22, -62); ctx.quadraticCurveTo(2, -48, 24, -64); ctx.stroke();
+      ctx.strokeStyle = '#27324e'; ctx.lineWidth = 2.6;
+      for (let i = 0; i < 7; i++) { // shawl fringe
+        const fx = -18 + i * 7;
+        ctx.beginPath(); ctx.moveTo(fx, -44 + Math.abs(i - 3) * 3);
+        ctx.lineTo(fx + Math.sin(time * 2 + i) * 2, -30 + Math.abs(i - 3) * 3); ctx.stroke();
+      }
+      ctx.fillStyle = '#c9a13c'; ctx.beginPath(); ctx.arc(3, -88, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7a2e4a'; ctx.beginPath(); ctx.arc(3, -88, 3.2, 0, Math.PI * 2); ctx.fill();
+      // sleeves + pale hands: one grips the umbrella, one reaches out dripping
+      ctx.strokeStyle = '#33415e'; ctx.lineWidth = 13;
+      ctx.beginPath(); ctx.moveTo(24, -84); ctx.quadraticCurveTo(44, -70, 38, -50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-24, -82); ctx.quadraticCurveTo(-52, -66, -60, -40); ctx.stroke();
+      ctx.strokeStyle = 'rgba(201,161,60,0.75)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(34, -56); ctx.lineTo(42, -46); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-56, -50); ctx.lineTo(-64, -40); ctx.stroke();
+      ctx.fillStyle = '#e8edf6';
+      ctx.beginPath(); ctx.ellipse(36, -46, 7, 9, 0.4, 0, Math.PI * 2); ctx.fill(); // umbrella hand
+      ctx.beginPath(); ctx.ellipse(-62, -34, 7, 10, -0.3, 0, Math.PI * 2); ctx.fill(); // reaching hand
+      ctx.strokeStyle = '#dfe6f2'; ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) { // long fingers
+        ctx.beginPath(); ctx.moveTo(-66 + i * 4, -27);
+        ctx.quadraticCurveTo(-68 + i * 4, -16, -65 + i * 4, -10 - (i % 2) * 4); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(150,200,235,0.9)'; // drips from her fingers
+      for (const [dx, dy] of [[-65, -2], [-57, 4], [-61, 12]]) {
+        ctx.beginPath(); ctx.ellipse(dx, dy + Math.sin(time * 3 + dx) * 2, 2.4, 4, 0, 0, Math.PI * 2); ctx.fill();
+      }
       // paper umbrella
       ctx.strokeStyle = '#5a4632'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(30, -52); ctx.lineTo(52, -138); ctx.stroke();

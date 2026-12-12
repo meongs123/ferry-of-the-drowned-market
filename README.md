@@ -39,7 +39,7 @@ second phase sinks your hull unless heavy ballast goes over every turn.
   dry-dock nodes; 1-of-3 card rewards (or skip for 15 gold), 10 relics with
   real triggers, card removal and upgrades. A run takes about 12–18 minutes
   and is fully seeded (`?seed=` in the URL; the seed is shown on screen).
-- **Controls:** click cards/enemies/piles, or 1–5 select, Enter play,
+- **Controls:** click cards/enemies/piles, or 1–9,0 select, Enter play,
   B ballast, Space end turn, Tab switch target, Esc pause, M mute. The
   first fight teaches the tide in three turns.
 
@@ -52,8 +52,8 @@ procedural market — plank ferry, patched sail, lantern strings, fog,
 rippled reflections, multi-part enemy figures. Cards, enemies and relics
 are data tables (`cards.js`, `enemies.js`, `relics.js`); the river is a
 generated DAG (`map.js`). `tests/bot-sim.mjs` plays whole runs headlessly
-with four policies (400 runs each): random 0.0% wins, greedy 47.3%,
-archetype-current 38.0%, archetype-anchor 66.0%, first-fight win rate
+with four policies (400 runs each): random 0.0% wins, greedy 42.8%,
+archetype-current 48.5%, archetype-anchor 54.5%, first-fight win rate
 84–100%. Sound is procedural WebAudio; no assets, no fonts, no network.
 
 ---

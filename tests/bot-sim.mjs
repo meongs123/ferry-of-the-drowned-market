@@ -15,7 +15,7 @@ function incomingDamage(state) {
   let total = 0;
   for (const e of livingEnemies(state)) {
     const intent = currentIntent(e);
-    if (intent.dmg) total += Math.max(0, intent.dmg + e.strength - (e.rusted > 0 ? 2 : 0)) * (intent.hits || 1);
+    if (intent.dmg) { const per = Math.max(0, intent.dmg + e.strength - (e.rusted > 0 ? 2 : 0)); total += (per > 0 && state.player.wet > 0 ? per + 2 : per) * (intent.hits || 1); }
   }
   return total;
 }
@@ -31,6 +31,7 @@ function cardPlayValue(state, handIndex) {
   value += (fx.aoe || 0) * livingEnemies(state).length * 1.1;
   value += Math.min(fx.block || 0, blockNeed) * 1.25 + Math.max(0, (fx.block || 0) - blockNeed) * 0.25;
   value += (fx.draw || 0) * 3.2 + (fx.energy || 0) * 4.5 + (fx.heal || 0) * 0.8;
+  value += fx.discardDraw ? 6 + fx.discardDraw * 3 : 0; // full hand cycle + net cards
   value += (fx.wet || 0) * 2 + (fx.rusted || 0) * 2.4 + (fx.marked || 0) * 0.8;
   value += fx.power ? 9 : 0;
   value += (fx.dmgPerJunk || 0) * state.hand.filter(c => cardDefinition(c).arch === 'junk').length;
@@ -126,7 +127,7 @@ function chooseReward(run, choices, rng, policy, archetype) {
     for (const tide of ['high', 'low']) {
       const { fx } = cardFace(card, tide);
       v += ((fx.dmg || 0) * (fx.hits || 1) + (fx.aoe || 0) * 1.8 + (fx.block || 0) * 0.8
-        + (fx.draw || 0) * 3 + (fx.energy || 0) * 4 + (fx.heal || 0) * 0.7) / 2;
+        + (fx.draw || 0) * 3 + (fx.energy || 0) * 4 + (fx.heal || 0) * 0.7 + (fx.discardDraw ? 7 : 0)) / 2;
     }
     v -= def.cost * 3;
     if (archetype && def.arch === archetype) v += archetype === 'current' ? 3.5 : 7;

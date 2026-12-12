@@ -226,8 +226,8 @@ addEventListener('keydown', (event) => {
   if (ui.paused || ui.overlay) return;
   if (ui.screen === 'title' && (key === 'enter' || key === ' ')) { dispatch('startRun'); return; }
   if (ui.screen !== 'combat') return;
-  if (key >= '1' && key <= '5') {
-    const index = Number(key) - 1;
+  if ((key >= '1' && key <= '9') || key === '0') {
+    const index = key === '0' ? 9 : Number(key) - 1;
     if (ui.combat.hand[index]) ui.selectedCard = index;
   } else if (key === 'enter') doPlaySelected();
   else if (key === ' ') { event.preventDefault(); doEndTurn(); }
@@ -270,9 +270,13 @@ function stageScreenshot(shot) {
     ui.combat.player.block = 9;
     ui.combat.hand = ['floodgate','lead_ballast','rip_current','moonpull','heavy_crate']
       .map((id, i) => makeCardInstance(id, i === 0));
+    // restaged mid-fight: LOW tide held by ballast, turn 4, HP consistent
+    ui.combat.tide = 'low'; ui.combat.nextTide = 'low'; ui.combat.turn = 4;
+    ui.combat.ballastUsed = true; ui.combat.ballastHeavyThisTurn = true;
+    run.hp = 51;
     ui.screen = 'combat';
     ui.selectedTarget = 0;
-    announce('🫧 PHASE 2 — SINKING! Ballast a Weight 2+ card every turn.', 999);
+    announce('⚓ Ballast overboard held the LOW tide — SINKING: ballast Weight 2+ every turn!', 999);
   } else { // combat (cover)
     ui.node = run.map.floors[4][1];
     ui.combat = createCombat({ deck: run.deck, hp: 58, maxHp: 72, relics: run.relics,
@@ -280,12 +284,13 @@ function stageScreenshot(shot) {
     ui.combat.enemies[0].wet = 2; ui.combat.enemies[0].hp = 31;
     ui.combat.enemies[1].rusted = 1; ui.combat.enemies[1].hp = 44; ui.combat.enemies[1].block = 0;
     ui.combat.player.block = 6;
+    ui.combat.turn = 3;
     ui.combat.hand = ['floodgate','iron_hull','rip_current','read_current','heavy_crate']
       .map((id, i) => makeCardInstance(id, i === 0));
     ui.screen = 'combat';
     ui.selectedTarget = 0;
     ui.hoverCard = 0;
-    announce('🌊 HIGH TIDE — the lit face fires. Ballast chooses the next tide.', 999);
+    announce('FERRY OF THE DROWNED MARKET · HIGH TIDE — lit face fires, ballast picks next.', 999);
   }
   drainEvents(ui.combat || { events: [] });
 }

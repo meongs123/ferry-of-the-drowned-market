@@ -32,7 +32,7 @@ export function startNodeCombat(run, node) {
   const enemyIds = encounterForFloor(run.rng, node.floor, node.type);
   return createCombat({
     deck: run.deck, hp: run.hp, maxHp: run.maxHp, relics: run.relics,
-    enemyIds, rng: run.rng, floor: node.floor, isBoss: node.type === 'boss',
+    enemyIds, rng: run.rng, floor: node.floor, isBoss: node.type === 'boss', corkSpent: run.corkSpent,
   });
 }
 export function finishCombat(run, combat, node) {

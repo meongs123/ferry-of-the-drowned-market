@@ -54,7 +54,7 @@ defineEnemy(E('tax_collector','Tax Collector','elite — pays in curses',78,[
   { kind:'curse', junk:'debt_notice', selfBlock:10, label:'Audit shield' },
   { kind:'attack', dmg:8, hits:2, label:'Compound interest' },
 ],'taxman'));
-defineEnemy(E('undertaker','Undertaker of Boats','he measures every hull',158,[
+defineEnemy(E('undertaker','Undertaker of Boats','he measures every hull',166,[
   { kind:'attack', dmg:13, label:'Oar of office' },
   { kind:'curse', junk:'waterlogged_ledger', dmg:7, label:'Manifest of dead' },
   { kind:'attack', dmg:8, hits:2, label:'Two tolls' },
@@ -71,9 +71,13 @@ export function encounterForFloor(rng, floor, kind) {
   if (floor <= 3) return rng.chance(0.45) ? rng.sample(NORMAL_ENEMY_IDS, 2) : [rng.pick(NORMAL_ENEMY_IDS)];
   return rng.chance(0.75) ? rng.sample(NORMAL_ENEMY_IDS, 2) : [rng.pick(['dock_brute','mimic_crate','widow'])];
 }
-export function intentSummary(intent, strength = 0) {
+export function intentSummary(intent, strength = 0, rusted = 0, playerWet = 0) {
   const parts = [];
-  if (intent.dmg) parts.push(`⚔ ${intent.dmg + strength}${intent.hits > 1 ? '×' + intent.hits : ''}`);
+  if (intent.dmg) {
+    let perHit = Math.max(0, intent.dmg + strength - (rusted > 0 ? 2 : 0));
+    if (perHit > 0 && playerWet > 0) perHit += 2; // Wet on you: +2 per hit taken
+    parts.push(`⚔ ${perHit}${intent.hits > 1 ? '×' + intent.hits : ''}`);
+  }
   if (intent.selfBlock) parts.push(`🛡 ${intent.selfBlock}`);
   if (intent.junk) parts.push('🗑 junk');
   if (intent.stealEnergy) parts.push(`🔦 −${intent.stealEnergy} energy`);

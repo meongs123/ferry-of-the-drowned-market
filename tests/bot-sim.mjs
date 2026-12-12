@@ -108,7 +108,7 @@ function chooseNode(run, rng, policy, archetype) {
   const score = (node) => {
     switch (node.type) {
       case 'boss': return 100;
-      case 'elite': { const bar = archetype === 'current' ? 0.78 : 0.62; return hpFrac > bar ? 60 : hpFrac > 0.45 ? 18 : -20; }
+      case 'elite': { const bar = 0.62; return hpFrac > bar ? 60 : hpFrac > 0.45 ? 18 : -20; }
       case 'rest': return hpFrac < 0.55 ? 70 : 25;
       case 'shop': return run.gold >= 90 ? 45 : 15;
       case 'event': return 35;

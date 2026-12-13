@@ -1,4 +1,4 @@
-# ferry-of-the-drowned-market
+# Ferry of the Drowned Market
 
 [![make.fun · best-roguelike-deckbuilder-game-20261212-1600](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261212-1600?utm_source=github&utm_medium=readme&utm_campaign=best-roguelike-deckbuilder-game-20261212-1600)
 [![rank](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600/meongs123/ferry-of-the-drowned-market/rank.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261212-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-roguelike-deckbuilder-game-20261212-1600)
@@ -41,7 +41,8 @@ second phase sinks your hull unless heavy ballast goes over every turn.
   and is fully seeded (`?seed=` in the URL; the seed is shown on screen).
 - **Controls:** click cards/enemies/piles, or 1–9,0 select, Enter play,
   B ballast, Space end turn, Tab switch target, Esc pause, M mute. The
-  first fight teaches the tide in three turns.
+  deck/pile viewer scrolls (wheel, drag, PgDn) so every card is
+  reachable. The first fight teaches the tide in three turns.
 
 ## Architecture
 

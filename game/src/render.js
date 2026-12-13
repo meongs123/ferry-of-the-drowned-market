@@ -111,9 +111,11 @@ export function drawCard(ctx, card, x, y, w, h, tide, opts = {}) {
     text(ctx, face.label, 40, fy + 12, 14.5, active ? face.color : '#9a8a6e');
     if (active) text(ctx, '● NOW', W - 34, fy + 12, 13.5, face.color);
     const faceText = cardFace(card, face.tide).text;
-    const long = faceText.length > 30;
-    wrapText(ctx, faceText, W / 2, long ? fy + 25 : fy + 28, W - 26, long ? 13.5 : 15.5,
-      active ? '#2a2013' : '#7d6f55', long ? 14 : 16.5, 3);
+    // 3-line faces shrink and start higher so they never spill onto the
+    // other face's label (e.g. "Deal 13 to ALL. Exhaust.")
+    const long = faceText.length > 27;
+    wrapText(ctx, faceText, W / 2, long ? fy + 23 : fy + 29, W - 24, long ? 13 : 15.5,
+      active ? '#2a2013' : '#7d6f55', long ? 12.5 : 16.5, 3);
   });
   ctx.fillStyle = '#a8323e';
   ctx.beginPath(); ctx.arc(W - 24, H - 17, 12, 0, Math.PI * 2); ctx.fill();
@@ -155,23 +157,36 @@ function drawTopBar(ctx, hits, ui) {
     wrapText(ctx, ui.tooltip, tx + tw / 2, 88, tw - 24, 16.5, '#f2ead2', 20, 3);
   }
 }
+// Combat header: the game title at cover-thumbnail size (auto-fit, gold on
+// dark) beside the tide banner, so every combat frame names the game and
+// the HIGH/LOW TIDE hook stays dominant.
 function drawTideBanner(ctx, combat, time) {
   const high = combat.tide === 'high';
-  const cx = VIEW_W / 2, cy = 96;
-  panel(ctx, cx - 248, cy - 34, 496, 68, high ? 'rgba(16,52,74,0.92)' : 'rgba(66,44,16,0.92)',
+  const cy = 94;
+  panel(ctx, 14, cy - 34, 792, 68, 'rgba(12,16,30,0.92)', '#c9a13c');
+  const title = 'FERRY OF THE DROWNED MARKET';
+  let titleSize = 52;
+  ctx.font = `bold ${titleSize}px ${FONT}`;
+  while (ctx.measureText(title).width > 756 && titleSize > 30) {
+    titleSize -= 1; ctx.font = `bold ${titleSize}px ${FONT}`;
+  }
+  text(ctx, title, 410, cy + 1, titleSize, '#ffd76a');
+  const tx = 818, tw = 448;
+  panel(ctx, tx, cy - 34, tw, 68, high ? 'rgba(16,52,74,0.94)' : 'rgba(66,44,16,0.94)',
     high ? '#5cc4e8' : '#e8b84e');
-  text(ctx, high ? '🌊 HIGH TIDE' : '🏖 LOW TIDE', cx - 96, cy - 8, 31, high ? '#bdeaff' : '#ffe2a0');
-  text(ctx, `next: ${combat.nextTide.toUpperCase()} · turn ${combat.turn}`, cx - 96, cy + 20, 16.5, '#d8e2f2');
+  text(ctx, high ? '🌊 HIGH TIDE' : '🏖 LOW TIDE', tx + 142, cy - 9, 33, high ? '#bdeaff' : '#ffe2a0');
+  text(ctx, `next: ${combat.nextTide.toUpperCase()} · turn ${combat.turn}`, tx + 142, cy + 20, 16.5, '#d8e2f2');
+  const gx = tx + 296, gw = 132;
   ctx.strokeStyle = '#d8e2f2'; ctx.lineWidth = 2.4;
-  roundedRect(ctx, cx + 88, cy - 24, 122, 48, 8); ctx.stroke();
+  roundedRect(ctx, gx, cy - 24, gw, 48, 8); ctx.stroke();
   const level = high ? 0.82 : 0.3, waveOff = Math.sin(time * 2.2) * 4;
   ctx.fillStyle = high ? 'rgba(70,170,220,0.85)' : 'rgba(220,170,80,0.85)';
   ctx.beginPath();
-  ctx.moveTo(cx + 91, cy + 21);
-  ctx.lineTo(cx + 91, cy + 21 - 42 * level + waveOff * 0.4);
-  ctx.quadraticCurveTo(cx + 149, cy + 13 - 42 * level - waveOff, cx + 207, cy + 21 - 42 * level + waveOff * 0.4);
-  ctx.lineTo(cx + 207, cy + 21); ctx.closePath(); ctx.fill();
-  text(ctx, high ? '▲▲' : '▼', cx + 149, cy + 2, 19, '#ffffff');
+  ctx.moveTo(gx + 3, cy + 21);
+  ctx.lineTo(gx + 3, cy + 21 - 42 * level + waveOff * 0.4);
+  ctx.quadraticCurveTo(gx + gw / 2, cy + 13 - 42 * level - waveOff, gx + gw - 3, cy + 21 - 42 * level + waveOff * 0.4);
+  ctx.lineTo(gx + gw - 3, cy + 21); ctx.closePath(); ctx.fill();
+  text(ctx, high ? '▲▲' : '▼', gx + gw / 2, cy + 2, 19, '#ffffff');
 }
 function drawHealthBar(ctx, x, y, w, hp, maxHp, block) {
   ctx.fillStyle = 'rgba(8,10,18,0.85)'; roundedRect(ctx, x, y, w, 24, 8); ctx.fill();
@@ -408,12 +423,25 @@ const NODE_COLORS = { combat: '#b8434f', elite: '#c9a13c', event: '#7a4a9c', sho
 function mapNodePosition(node, floorCount) {
   const x = 132 + node.floor * ((VIEW_W - 264) / (floorCount - 1));
   const siblings = node.siblingCount || 1;
-  const y = VIEW_H / 2 + (node.col - (siblings - 1) / 2) * 140 + 18;
+  const y = VIEW_H / 2 + (node.col - (siblings - 1) / 2) * 132 + 8;
   return { x, y };
+}
+// Map label on its own dark pill: readable over stall awnings and water,
+// and visually tied to its node instead of floating over the row below.
+function labelPill(ctx, str, x, y, size, color, border) {
+  ctx.font = `bold ${size}px ${FONT}`;
+  const w = ctx.measureText(str).width + 18;
+  const px = Math.max(6, Math.min(x - w / 2, VIEW_W - w - 6));
+  ctx.fillStyle = 'rgba(8,11,22,0.86)';
+  roundedRect(ctx, px, y - size * 0.78, w, size * 1.56, 9); ctx.fill();
+  ctx.strokeStyle = border; ctx.lineWidth = 1.4; ctx.stroke();
+  text(ctx, str, px + w / 2, y + 1, size, color);
 }
 function drawMapScreen(ctx, hits, ui, time) {
   const run = ui.run, map = run.map;
   drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 604, time);
+  // dim veil: the market stays as backdrop, nodes/labels own the foreground
+  ctx.fillStyle = 'rgba(6,10,20,0.38)'; ctx.fillRect(0, 54, VIEW_W, VIEW_H - 54);
   drawTopBar(ctx, hits, ui);
   text(ctx, '🗺 THE RIVER UP', VIEW_W / 2, 88, 36, '#ffd76a');
   text(ctx, 'Choose your channel. Elites pay relics; safe water pays in skin.',
@@ -450,8 +478,10 @@ function drawMapScreen(ctx, hits, ui, time) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = NODE_COLORS[node.type]; ctx.lineWidth = isCurrent ? 6 : 4; ctx.stroke();
     text(ctx, NODE_ICONS[node.type], x, y + 2, node.type === 'boss' ? 40 : 31);
-    text(ctx, nodeLabel(node.type), x, node.type === 'boss' ? y - r - 20 : y + r + 20, 15.5, isReachable ? '#ffd76a' : '#c8d2e4');
-    if (isCurrent) text(ctx, '⛵ you', x, y - r - 18, 17, '#ffd76a');
+    labelPill(ctx, nodeLabel(node.type), x, node.type === 'boss' ? y - r - 21 : y + r + 19, 16,
+      isReachable ? '#ffd76a' : '#dbe4f4',
+      isReachable ? 'rgba(255,215,106,0.85)' : 'rgba(150,170,205,0.45)');
+    if (isCurrent) labelPill(ctx, '⛵ you', x, y - r - 20, 16.5, '#ffd76a', 'rgba(255,215,106,0.9)');
     if (isReachable) hits.push({ x: x - r - 8, y: y - r - 8, w: (r + 8) * 2, h: (r + 8) * 2, action: 'mapNode', data: node.id });
   }
   text(ctx, `Floor ${Math.max(0, run.floor) + 1} of 9 · deck ${run.deck.length} cards · ${run.relics.length} relics`,
@@ -565,20 +595,54 @@ function drawEndScreen(ctx, hits, ui, time) {
 }
 
 // ---- overlays: pile/deck viewer, card picker, pause ----
+// The grid scrolls (wheel / drag / PgDn / arrows — input in main.js) so
+// EVERY card is reachable, not just the first two rows. ui.overlayScroll is
+// clamped here each frame; ui.overlayMaxScroll is published for the input
+// handlers. Hitboxes are clipped to the viewport and keep the true index.
 function drawCardGridOverlay(ctx, hits, ui, title, cards, action, note) {
   ctx.fillStyle = 'rgba(6,8,16,0.82)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   panel(ctx, 70, 66, VIEW_W - 140, VIEW_H - 120, 'rgba(14,18,32,0.97)');
   text(ctx, title, VIEW_W / 2, 104, 30, '#ffd76a');
   if (note) text(ctx, note, VIEW_W / 2, 136, 17, '#aebad4');
-  const cardW = 150, cardH = 220, perRow = 7;
-  cards.slice(0, perRow * 2).forEach((card, i) => {
-    const cx = 104 + (i % perRow) * (cardW + 14);
-    const cy = 158 + Math.floor(i / perRow) * (cardH + 14);
+  const cardW = 142, cardH = 212, perRow = 7, gapX = 10, rowH = cardH + 12;
+  const viewX = 84, viewY = 152, viewW = VIEW_W - 168 - 22, viewH = 458;
+  const startX = viewX + (viewW - (perRow * cardW + (perRow - 1) * gapX)) / 2;
+  const rows = Math.ceil(cards.length / perRow);
+  const contentH = rows ? rows * cardH + (rows - 1) * 12 : 0;
+  const maxScroll = Math.max(0, contentH - viewH);
+  ui.overlayMaxScroll = maxScroll;
+  ui.overlayScroll = Math.max(0, Math.min(ui.overlayScroll || 0, maxScroll));
+  const scroll = ui.overlayScroll;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(viewX - 6, viewY - 4, viewW + 12, viewH + 8); ctx.clip();
+  let firstShown = -1, lastShown = -1;
+  cards.forEach((card, i) => {
+    const cx = startX + (i % perRow) * (cardW + gapX);
+    const cy = viewY + Math.floor(i / perRow) * rowH - scroll;
+    if (cy + cardH < viewY || cy > viewY + viewH) return;
+    // counter counts substantially visible cards, not scroll-peek slivers
+    if (cy + cardH > viewY + 48 && cy < viewY + viewH - 48) {
+      if (firstShown < 0) firstShown = i;
+      lastShown = i;
+    }
     drawCard(ctx, card, cx, cy, cardW, cardH, ui.combat ? ui.combat.tide : 'high', {});
-    if (action) hits.push({ x: cx, y: cy, w: cardW, h: cardH, action, data: i });
+    if (action) {
+      const hy = Math.max(cy, viewY), hh = Math.min(cy + cardH, viewY + viewH) - hy;
+      if (hh > 24) hits.push({ x: cx, y: hy, w: cardW, h: hh, action, data: i });
+    }
   });
-  if (cards.length > perRow * 2)
-    text(ctx, `…and ${cards.length - perRow * 2} more`, VIEW_W / 2, VIEW_H - 92, 17, '#aebad4');
+  ctx.restore();
+  if (maxScroll > 0) {
+    const trackX = VIEW_W - 96;
+    ctx.fillStyle = 'rgba(90,105,140,0.35)';
+    roundedRect(ctx, trackX, viewY, 10, viewH, 5); ctx.fill();
+    const thumbH = Math.max(52, viewH * viewH / contentH);
+    const thumbY = viewY + (viewH - thumbH) * (scroll / maxScroll);
+    ctx.fillStyle = '#c9a13c';
+    roundedRect(ctx, trackX, thumbY, 10, thumbH, 5); ctx.fill();
+    text(ctx, `Cards ${firstShown + 1}–${lastShown + 1} of ${cards.length} — scroll, drag or PgDn for the rest`,
+      92, VIEW_H - 74, 16.5, '#aebad4', 'left');
+  }
   if (!cards.length) text(ctx, '(empty)', VIEW_W / 2, 330, 22, '#aebad4');
   button(ctx, hits, VIEW_W / 2 - 100, VIEW_H - 96, 200, 44, 'Close (Esc)', 'closeOverlay', null, { size: 19 });
 }

@@ -22,6 +22,7 @@ const ui = {
   reward: null, shop: null, event: null, eventResult: null, summary: null,
   reachableIds: [], selectedCard: null, selectedTarget: null, hoverCard: null,
   mouse: { x: 0, y: 0 }, tooltip: null, overlay: null, overlayData: null,
+  overlayScroll: 0, overlayMaxScroll: 0,
   paused: false, muted: false, showHelp: false, message: null, messageUntil: 0,
   floaters: [], playerFlash: 0, tutorialFight: true, fightsStarted: 0,
 };
@@ -140,9 +141,9 @@ const ACTIONS = {
   howToPlay() { ui.showHelp = true; },
   closeHelp() { ui.showHelp = false; },
   toggleMute() { ui.muted = !ui.muted; setMuted(ui.muted); },
-  viewDeck() { ui.overlay = 'deck'; },
-  viewPile(pile) { ui.overlay = 'pile'; ui.overlayData = pile; },
-  closeOverlay() { ui.overlay = null; },
+  viewDeck() { ui.overlay = 'deck'; ui.overlayScroll = 0; },
+  viewPile(pile) { ui.overlay = 'pile'; ui.overlayData = pile; ui.overlayScroll = 0; },
+  closeOverlay() { ui.overlay = null; ui.overlayScroll = 0; },
   resume() { ui.paused = false; },
   abandonRun() { ui.paused = false; ui.run = createRun(Math.floor(Math.random() * 900000) + 1000); ui.combat = null; ui.screen = 'title'; },
   newRun() { ui.run = createRun(Math.floor(Math.random() * 900000) + 1000); ui.combat = null; ui.fightsStarted = 0; ui.tutorialFight = true; ui.screen = 'title'; },
@@ -164,12 +165,12 @@ const ACTIONS = {
   skipReward() { takeRewardCard(ui.run, null); playSound.coin(); goToMap(); },
   buyCard(index) { if (buyShopCard(ui.run, ui.shop, index)) playSound.coin(); },
   buyRelic() { if (buyShopRelic(ui.run, ui.shop)) { playSound.bell(); } },
-  shopRemoveMode() { ui.overlay = 'pickRemove'; },
+  shopRemoveMode() { ui.overlay = 'pickRemove'; ui.overlayScroll = 0; },
   removeCardAt(index) {
     if (removeDeckCard(ui.run, index, ui.shop.removalPrice)) { playSound.ballast(); ui.overlay = null; }
   },
   restHeal() { restHeal(ui.run); playSound.bell(); goToMap(); },
-  restUpgradeMode() { ui.overlay = 'pickUpgrade'; },
+  restUpgradeMode() { ui.overlay = 'pickUpgrade'; ui.overlayScroll = 0; },
   upgradeCardAt(index) { if (restUpgrade(ui.run, index)) { playSound.bell(); ui.overlay = null; goToMap(); } },
   eventChoice(index) {
     ui.eventResult = ui.event.choices[index].apply(ui.run);
@@ -202,17 +203,53 @@ canvas.addEventListener('pointermove', (event) => {
     }
   }
 });
-canvas.addEventListener('pointerdown', (event) => {
-  const point = toViewCoords(event);
+function hitAt(point) {
   for (let i = hitboxes.length - 1; i >= 0; i--) {
     const hit = hitboxes[i];
     if (hit.hoverOnly) continue;
-    if (point.x >= hit.x && point.x <= hit.x + hit.w && point.y >= hit.y && point.y <= hit.y + hit.h) {
-      dispatch(hit.action, hit.data);
-      return;
-    }
+    if (point.x >= hit.x && point.x <= hit.x + hit.w && point.y >= hit.y && point.y <= hit.y + hit.h)
+      return hit;
   }
+  return null;
+}
+function scrollOverlayBy(delta) {
+  ui.overlayScroll = Math.max(0, Math.min((ui.overlayScroll || 0) + delta, ui.overlayMaxScroll || 0));
+}
+// Card-grid overlays scroll: wheel, drag, PgDn/arrows. A drag past 6px is a
+// scroll, not a click, so card picking still works on a plain tap/click.
+let overlayDrag = null;
+canvas.addEventListener('wheel', (event) => {
+  if (!ui.overlay) return;
+  event.preventDefault();
+  scrollOverlayBy(event.deltaY * (event.deltaMode === 1 ? 33 : 1));
+}, { passive: false });
+canvas.addEventListener('pointerdown', (event) => {
+  const point = toViewCoords(event);
+  if (ui.overlay) {
+    overlayDrag = { startY: point.y, startScroll: ui.overlayScroll || 0, moved: false, point };
+    return;
+  }
+  const hit = hitAt(point);
+  if (hit) { dispatch(hit.action, hit.data); return; }
   if (ui.screen === 'combat') ui.selectedCard = null;
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (!overlayDrag) return;
+  const point = toViewCoords(event);
+  const dy = point.y - overlayDrag.startY;
+  if (Math.abs(dy) > 6) overlayDrag.moved = true;
+  if (overlayDrag.moved) {
+    ui.overlayScroll = Math.max(0, Math.min(overlayDrag.startScroll - dy, ui.overlayMaxScroll || 0));
+  }
+});
+addEventListener('pointerup', () => {
+  if (!overlayDrag) return;
+  const drag = overlayDrag;
+  overlayDrag = null;
+  if (!drag.moved && ui.overlay) {
+    const hit = hitAt(drag.point);
+    if (hit) dispatch(hit.action, hit.data);
+  }
 });
 addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
@@ -221,6 +258,15 @@ addEventListener('keydown', (event) => {
     if (ui.overlay) ui.overlay = null;
     else if (ui.showHelp) ui.showHelp = false;
     else if (ui.screen !== 'title') ui.paused = !ui.paused;
+    return;
+  }
+  if (ui.overlay && !ui.paused) {
+    if (key === 'pagedown') { event.preventDefault(); scrollOverlayBy(420); }
+    else if (key === 'pageup') { event.preventDefault(); scrollOverlayBy(-420); }
+    else if (key === 'arrowdown') { event.preventDefault(); scrollOverlayBy(96); }
+    else if (key === 'arrowup') { event.preventDefault(); scrollOverlayBy(-96); }
+    else if (key === 'home') ui.overlayScroll = 0;
+    else if (key === 'end') ui.overlayScroll = ui.overlayMaxScroll || 0;
     return;
   }
   if (ui.paused || ui.overlay) return;
@@ -277,6 +323,13 @@ function stageScreenshot(shot) {
     ui.screen = 'combat';
     ui.selectedTarget = 0;
     announce('⚓ Ballast overboard held the LOW tide — SINKING: ballast Weight 2+ every turn!', 999);
+  } else if (shot === 'deck') {
+    // QC staging only (not in shots.json): a 21-card deck scrolled to its
+    // last row, proving every card is reachable in the overlay.
+    run.deck = [...run.deck, ...run.deck.slice(0, 9)];
+    ui.screen = 'map';
+    ui.overlay = 'deck';
+    ui.overlayScroll = 99999; // clamped to max by the renderer
   } else { // combat (cover)
     ui.node = run.map.floors[4][1];
     ui.combat = createCombat({ deck: run.deck, hp: 58, maxHp: 72, relics: run.relics,
@@ -290,7 +343,7 @@ function stageScreenshot(shot) {
     ui.screen = 'combat';
     ui.selectedTarget = 0;
     ui.hoverCard = 0;
-    announce('FERRY OF THE DROWNED MARKET · HIGH TIDE — lit face fires, ballast picks next.', 999);
+    announce('🌊 HIGH TIDE — the lit face fires. Drop ballast to pick the next tide.', 999);
   }
   drainEvents(ui.combat || { events: [] });
 }

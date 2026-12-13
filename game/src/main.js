@@ -243,7 +243,7 @@ addEventListener('keydown', (event) => {
 // ---- screenshot staging: rich deterministic states, no debug UI ----
 function stageScreenshot(shot) {
   const run = ui.run;
-  run.relics = ['tide_bell', 'ballast_stone', 'oar_of_office'];
+  run.relics = ['tide_bell', 'ballast_stone', 'oar_of_office', 'brass_compass', 'storm_lantern', 'salvage_hook'];
   run.gold = 148; run.hp = 58; run.floor = 4;
   run.deck = ['oar_strike','bilge_guard','drop_anchor','read_current','floodgate','iron_hull',
     'heavy_crate','rip_current','moonpull','chain_shot','undertow','lead_ballast']
@@ -268,7 +268,7 @@ function stageScreenshot(shot) {
     boss.hp = 71; boss.phase = 2; boss.strength = 2; boss.wet = 2; boss.marked = 8;
     ui.combat.player.sinking = 3;
     ui.combat.player.block = 9;
-    ui.combat.hand = ['floodgate','lead_ballast','rip_current','moonpull','heavy_crate']
+    ui.combat.hand = ['floodgate','lead_ballast','rip_current','moonpull','heavy_crate','iron_hull','undertow']
       .map((id, i) => makeCardInstance(id, i === 0));
     // restaged mid-fight: LOW tide held by ballast, turn 4, HP consistent
     ui.combat.tide = 'low'; ui.combat.nextTide = 'low'; ui.combat.turn = 4;
@@ -280,17 +280,18 @@ function stageScreenshot(shot) {
   } else { // combat (cover)
     ui.node = run.map.floors[4][1];
     ui.combat = createCombat({ deck: run.deck, hp: 58, maxHp: 72, relics: run.relics,
-      enemyIds: ['widow','dock_brute'], rng: run.rng, floor: 4 });
+      enemyIds: ['widow','dock_brute','lantern_thief'], rng: run.rng, floor: 4 });
     ui.combat.enemies[0].wet = 2; ui.combat.enemies[0].hp = 31;
     ui.combat.enemies[1].rusted = 1; ui.combat.enemies[1].hp = 44; ui.combat.enemies[1].block = 0;
+    ui.combat.enemies[2].hp = 27; ui.combat.enemies[2].wet = 1; ui.combat.enemies[2].marked = 3;
     ui.combat.player.block = 6;
     ui.combat.turn = 3;
-    ui.combat.hand = ['floodgate','iron_hull','rip_current','read_current','heavy_crate']
+    ui.combat.hand = ['floodgate','iron_hull','rip_current','read_current','heavy_crate','moonpull','chain_shot']
       .map((id, i) => makeCardInstance(id, i === 0));
     ui.screen = 'combat';
     ui.selectedTarget = 0;
     ui.hoverCard = 0;
-    announce('FERRY OF THE DROWNED MARKET · HIGH TIDE — lit face fires, ballast picks next.', 999);
+    announce('FERRY OF THE DROWNED MARKET · 34 cards × 2 faces · HIGH TIDE lit face fires · ballast picks next · 10 relics · 9 floors', 999);
   }
   drainEvents(ui.combat || { events: [] });
 }

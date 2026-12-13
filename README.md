@@ -24,7 +24,7 @@ second phase sinks your hull unless heavy ballast goes over every turn.
 
 ## How it plays
 
-- **The tide is the deck.** 32 pool cards across three archetypes — Current
+- **The tide is the deck.** 34 pool cards across three archetypes — Current
   (tide/draw), Anchor (block/retain), Cargo (weight/exhaust) — plus a
   10-card starter and 3 junk curses. Every card has an upgraded (+) version,
   a Weight of 0–3 crates, and two readable faces; the active face is lit.
@@ -39,7 +39,8 @@ second phase sinks your hull unless heavy ballast goes over every turn.
   dry-dock nodes; 1-of-3 card rewards (or skip for 15 gold), 10 relics with
   real triggers, card removal and upgrades. A run takes about 12–18 minutes
   and is fully seeded (`?seed=` in the URL; the seed is shown on screen).
-- **Controls:** click cards/enemies/piles, or 1–9,0 select, Enter play,
+- **Controls:** drag a card onto an enemy (or the play zone) to play it,
+  or click cards/enemies/piles; 1–9,0 select, Enter play,
   B ballast, Space end turn, Tab switch target, Esc pause, M mute. The
   deck/pile viewer scrolls (wheel, drag, PgDn) so every card is
   reachable. The first fight teaches the tide in three turns.

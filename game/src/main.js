@@ -27,6 +27,8 @@ const ui = {
   floaters: [], playerFlash: 0, tutorialFight: true, fightsStarted: 0,
   // v3 presentation/input only: card drag, tide-flip animation, tutorial panel.
   drag: null, tideAnim: null, prevTide: null, tutorialDismissed: false,
+  // v4 presentation only: codex tab + its own scroll (sim untouched).
+  codexTab: 'all', codexScroll: 0, codexMaxScroll: 0,
 };
 let hitboxes = [];
 let viewScale = 1, viewOffsetX = 0, viewOffsetY = 0;
@@ -60,8 +62,8 @@ function startCombatAtNode(node) {
   ui.drag = null; ui.tideAnim = null; ui.prevTide = ui.combat.tide;
   drainEvents(ui.combat);
   if (node.type === 'boss') { playSound.bell(); announce('☠ The Undertaker of Boats measures your hull…', 5); }
-  else if (node.type === 'elite') announce('👑 Elite! Win a relic — or feed the tax barge.', 4.5);
-  else if (ui.fightsStarted === 1) announce('🌊 HIGH TIDE: drag a card onto an enemy — the lit ▲ face fires.', 6);
+  else if (node.type === 'elite') announce('Elite! Win a relic — or feed the tax barge.', 4.5);
+  else if (ui.fightsStarted === 1) announce('HIGH TIDE: drag a card onto an enemy — the lit ▲ face fires.', 6);
 }
 function afterCombatIfOver() {
   const combat = ui.combat;
@@ -87,7 +89,7 @@ function spawnFloatersFromEvents() {
     if (event.type === 'damage') {
       const idx = alive.findIndex(e => e.uid === event.target);
       const x = idx >= 0 ? slots[idx] : 920;
-      ui.floaters.push({ text: event.blocked >= event.amount ? `🛡 ${event.amount}` : `-${event.amount - event.blocked}`,
+      ui.floaters.push({ text: event.blocked >= event.amount ? `Block ${event.amount}` : `-${event.amount - event.blocked}`,
         x: x + (Math.random() - 0.5) * 60, y: 300, age: 0, size: 38, color: '#ffd76a' });
       playSound.hit();
     } else if (event.type === 'playerDamage' && event.amount > event.blocked) {
@@ -97,7 +99,7 @@ function spawnFloatersFromEvents() {
     } else if (event.type === 'playerDamage') playSound.block();
     else if (event.type === 'heal') ui.floaters.push({ text: `+${event.amount} ♥`, x: 238, y: 320, age: 0, size: 30, color: '#a8e6c9' });
     else if (event.type === 'card') playSound.card();
-    else if (event.type === 'ballast') { playSound.ballast(); announce(`⚓ Ballast overboard. Next tide: ${event.nextTide.toUpperCase()}${event.blockGain ? ` · +${event.blockGain} Block` : ''}`, 3.5); }
+    else if (event.type === 'ballast') { playSound.ballast(); announce(`Ballast overboard. Next tide: ${event.nextTide.toUpperCase()}${event.blockGain ? ` · +${event.blockGain} Block` : ''}`, 3.5); }
     else if (event.type === 'tide') {
       playSound.tide();
       // Render-only sweep + banner when the water actually flips (a ballast
@@ -106,18 +108,18 @@ function spawnFloatersFromEvents() {
         ui.tideAnim = { tide: event.tide, start: performance.now() / 1000 };
       ui.prevTide = event.tide;
     }
-    else if (event.type === 'phase') { playSound.bell(); announce('🫧 PHASE 2 — SINKING! Ballast a Weight 2+ card every turn or take damage.', 6); }
-    else if (event.type === 'junk') announce(`🗑 ${event.from} filed junk into your discard pile.`, 3.5);
-    else if (event.type === 'steal') announce('🔦 Your lantern dims: −1 Energy this turn.', 3.5);
-    else if (event.type === 'discard') announce('✋ The gavel falls: cards discarded from your hand.', 3.5);
-    else if (event.type === 'cork') announce('🍾 The Unsinkable Cork pops you back up at 1 HP!', 5);
+    else if (event.type === 'phase') { playSound.bell(); announce('PHASE 2 — SINKING! Ballast a Weight 2+ card every turn or take damage.', 6); }
+    else if (event.type === 'junk') announce(`${event.from} filed junk into your discard pile.`, 3.5);
+    else if (event.type === 'steal') announce('Your lantern dims: −1 Energy this turn.', 3.5);
+    else if (event.type === 'discard') announce('The gavel falls: cards discarded from your hand.', 3.5);
+    else if (event.type === 'cork') announce('The Unsinkable Cork pops you back up at 1 HP!', 5);
   }
 }
 function tutorialHintForTurn() {
   if (!ui.tutorialFight || ui.fightsStarted !== 1 || !ui.combat) return;
-  if (ui.combat.turn === 2) announce('🏖 The tide flipped! Now the ▼ LOW faces are lit. Same cards, other side.', 6);
+  if (ui.combat.turn === 2) announce('The tide flipped! Now the ▼ LOW faces are lit. Same cards, other side.', 6);
   else if (ui.combat.turn === 3)
-    announce('⚓ Try Drop as Ballast (B): dump your worst card and choose the next tide.', 6);
+    announce('Try Drop as Ballast (B): dump your worst card and choose the next tide.', 6);
 }
 function doPlaySelected() {
   if (ui.selectedCard === null || !ui.combat) return false;
@@ -150,6 +152,9 @@ const ACTIONS = {
   startRun() { playSound.bell(); goToMap(); },
   howToPlay() { ui.showHelp = true; },
   closeHelp() { ui.showHelp = false; },
+  openCodex() { ui.screen = 'codex'; ui.codexTab = 'all'; ui.codexScroll = 0; playSound.card(); },
+  closeCodex() { ui.screen = 'title'; ui.codexScroll = 0; },
+  codexTab(tab) { ui.codexTab = tab; ui.codexScroll = 0; playSound.card(); },
   toggleMute() { ui.muted = !ui.muted; setMuted(ui.muted); },
   viewDeck() { ui.overlay = 'deck'; ui.overlayScroll = 0; },
   viewPile(pile) { ui.overlay = 'pile'; ui.overlayData = pile; ui.overlayScroll = 0; },
@@ -245,21 +250,28 @@ function hitAt(point) {
   }
   return null;
 }
-function scrollOverlayBy(delta) {
-  ui.overlayScroll = Math.max(0, Math.min((ui.overlayScroll || 0) + delta, ui.overlayMaxScroll || 0));
+// Scrollable surfaces: card-grid overlays and the codex screen share the
+// wheel / drag / PgDn handling; each keeps its own scroll offset.
+const scrollSurface = () => (ui.overlay ? 'overlay' : ui.screen === 'codex' ? 'codex' : null);
+function getScroll() { return scrollSurface() === 'codex' ? ui.codexScroll || 0 : ui.overlayScroll || 0; }
+function setScroll(value) {
+  if (scrollSurface() === 'codex')
+    ui.codexScroll = Math.max(0, Math.min(value, ui.codexMaxScroll || 0));
+  else ui.overlayScroll = Math.max(0, Math.min(value, ui.overlayMaxScroll || 0));
 }
-// Card-grid overlays scroll: wheel, drag, PgDn/arrows. A drag past 6px is a
-// scroll, not a click, so card picking still works on a plain tap/click.
+function scrollOverlayBy(delta) { setScroll(getScroll() + delta); }
+// A drag past 6px is a scroll, not a click, so card picking and codex tab
+// taps still work on a plain tap/click.
 let overlayDrag = null;
 canvas.addEventListener('wheel', (event) => {
-  if (!ui.overlay) return;
+  if (!scrollSurface()) return;
   event.preventDefault();
   scrollOverlayBy(event.deltaY * (event.deltaMode === 1 ? 33 : 1));
 }, { passive: false });
 canvas.addEventListener('pointerdown', (event) => {
   const point = toViewCoords(event);
-  if (ui.overlay) {
-    overlayDrag = { startY: point.y, startScroll: ui.overlayScroll || 0, moved: false, point };
+  if (scrollSurface()) {
+    overlayDrag = { startY: point.y, startScroll: getScroll(), moved: false, point };
     return;
   }
   const hit = hitAt(point);
@@ -281,15 +293,13 @@ canvas.addEventListener('pointermove', (event) => {
   const point = toViewCoords(event);
   const dy = point.y - overlayDrag.startY;
   if (Math.abs(dy) > 6) overlayDrag.moved = true;
-  if (overlayDrag.moved) {
-    ui.overlayScroll = Math.max(0, Math.min(overlayDrag.startScroll - dy, ui.overlayMaxScroll || 0));
-  }
+  if (overlayDrag.moved) setScroll(overlayDrag.startScroll - dy);
 });
 addEventListener('pointerup', (event) => {
   if (overlayDrag) {
     const drag = overlayDrag;
     overlayDrag = null;
-    if (!drag.moved && ui.overlay) {
+    if (!drag.moved && scrollSurface()) {
       const hit = hitAt(drag.point);
       if (hit) dispatch(hit.action, hit.data);
     }
@@ -322,16 +332,17 @@ addEventListener('keydown', (event) => {
     if (ui.drag) ui.drag = null;
     else if (ui.overlay) ui.overlay = null;
     else if (ui.showHelp) ui.showHelp = false;
+    else if (ui.screen === 'codex') dispatch('closeCodex');
     else if (ui.screen !== 'title') ui.paused = !ui.paused;
     return;
   }
-  if (ui.overlay && !ui.paused) {
+  if (scrollSurface() && !ui.paused) {
     if (key === 'pagedown') { event.preventDefault(); scrollOverlayBy(420); }
     else if (key === 'pageup') { event.preventDefault(); scrollOverlayBy(-420); }
     else if (key === 'arrowdown') { event.preventDefault(); scrollOverlayBy(96); }
     else if (key === 'arrowup') { event.preventDefault(); scrollOverlayBy(-96); }
-    else if (key === 'home') ui.overlayScroll = 0;
-    else if (key === 'end') ui.overlayScroll = ui.overlayMaxScroll || 0;
+    else if (key === 'home') setScroll(0);
+    else if (key === 'end') setScroll(scrollSurface() === 'codex' ? ui.codexMaxScroll || 0 : ui.overlayMaxScroll || 0);
     return;
   }
   if (ui.paused || ui.overlay || ui.drag) return;
@@ -354,6 +365,14 @@ addEventListener('keydown', (event) => {
 
 // ---- screenshot staging: rich deterministic states, no debug UI ----
 function stageScreenshot(shot) {
+  if (shot === 'cover') { ui.screen = 'title'; ui.showHelp = false; return; }
+  if (shot === 'help') { ui.screen = 'title'; ui.showHelp = true; return; }
+  if (shot === 'codex' || shot.startsWith('codex-')) {
+    ui.screen = 'codex';
+    ui.codexTab = shot === 'codex' ? 'all' : shot.slice('codex-'.length);
+    ui.codexScroll = 0;
+    return;
+  }
   const run = ui.run;
   ui.tutorialDismissed = true; // staged frames stay clean; ?shot=tutorial reopens it
   run.relics = ['tide_bell', 'ballast_stone', 'oar_of_office'];
@@ -362,11 +381,16 @@ function stageScreenshot(shot) {
     'heavy_crate','rip_current','moonpull','chain_shot','undertow','lead_ballast']
     .map((id, i) => makeCardInstance(id, i % 4 === 0));
   if (shot === 'map') {
-    run.currentNodeId = run.map.floors[3][0].id;
-    run.map.floors[3][0].visited = true;
-    run.map.floors[2][0].visited = true;
-    run.map.floors[1][0].visited = true;
-    run.map.floors[0][0].visited = true;
+    // Rich mid-run chart: walk a real linked path to floor 6 so sailed
+    // channels, the live choice and the Undertaker all show at once.
+    let node = run.map.floors[0][0];
+    for (let f = 0; f < 5; f++) {
+      node.visited = true;
+      node = run.map.byId[node.next[0]];
+    }
+    node.visited = true;
+    run.currentNodeId = node.id;
+    run.floor = node.floor;
     goToMap();
   } else if (shot === 'reward') {
     ui.reward = { goldReward: 34, relic: 'salvage_hook',
@@ -381,7 +405,8 @@ function stageScreenshot(shot) {
     boss.hp = 71; boss.phase = 2; boss.strength = 2; boss.wet = 2; boss.marked = 8;
     ui.combat.player.sinking = 3;
     ui.combat.player.block = 9;
-    ui.combat.hand = ['floodgate','lead_ballast','rip_current','moonpull','heavy_crate']
+    // one wave strip only; anchor / chart / shell / crate art carry the rest
+    ui.combat.hand = ['floodgate','lead_ballast','barnacle_wall','powder_keg','heavy_crate']
       .map((id, i) => makeCardInstance(id, i === 0));
     // restaged mid-fight: LOW tide held by ballast, turn 4, HP consistent
     ui.combat.tide = 'low'; ui.combat.nextTide = 'low'; ui.combat.turn = 4;
@@ -389,7 +414,14 @@ function stageScreenshot(shot) {
     run.hp = 51;
     ui.screen = 'combat';
     ui.selectedTarget = 0;
-    announce('⚓ Ballast overboard held the LOW tide — SINKING: ballast Weight 2+ every turn!', 999);
+    announce('Ballast overboard held the LOW tide — SINKING: ballast Weight 2+ every turn!', 999);
+  } else if (shot === 'shop') {
+    ui.shop = rollShopStock(run);
+    ui.screen = 'shop';
+  } else if (shot === 'event') {
+    ui.event = rollEvent(run);
+    ui.eventResult = null;
+    ui.screen = 'event';
   } else if (shot === 'deck') {
     // QC staging only (not in shots.json): a 21-card deck scrolled to its
     // last row, proving every card is reachable in the overlay.
@@ -413,16 +445,22 @@ function stageScreenshot(shot) {
     ui.combat.enemies[1].rusted = 1; ui.combat.enemies[1].hp = 44; ui.combat.enemies[1].block = 0;
     ui.combat.player.block = 6;
     ui.combat.turn = 3;
-    ui.combat.hand = ['floodgate','iron_hull','rip_current','read_current','heavy_crate']
+    // one wave strip only; anchor / chart / hull / crate art carry the rest
+    ui.combat.hand = ['floodgate','drop_anchor','manifest','iron_hull','heavy_crate']
       .map((id, i) => makeCardInstance(id, i === 0));
     ui.screen = 'combat';
     ui.selectedTarget = 0;
     ui.hoverCard = 0;
-    announce('🌊 HIGH TIDE — the lit face fires. Drop ballast to pick the next tide.', 999);
+    announce('HIGH TIDE — the lit face fires. Drop ballast to pick the next tide.', 999);
     if (shot === 'drag') {
       ui.selectedCard = 0;
       ui.drag = { index: 0, startX: 430, startY: 590, x: 800, y: 330,
         active: true, wasSelected: false, targetUid: 0, overZone: true };
+    } else if (shot === 'combat-ballast') {
+      // QC staging: Heavy Crate (Weight 3) selected so the live tide gauge
+      // and the big HOLD / FLIP ballast panel show their preview state.
+      ui.selectedCard = 4;
+      ui.hoverCard = null;
     } else if (shot === 'tide') {
       ui.tideAnim = { tide: 'high', start: performance.now() / 1000 - 0.45 };
     }

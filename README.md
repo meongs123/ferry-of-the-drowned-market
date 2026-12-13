@@ -48,14 +48,17 @@ second phase sinks your hull unless heavy ballast goes over every turn.
 
 Simulation and rendering are separate worlds: `game/src/combat.js` and
 `game/src/run.js` are pure, DOM-free and deterministic (seeded RNG in
-`rng.js`); `render.js`/`art.js` only read state and draw the layered
-procedural market — plank ferry, patched sail, lantern strings, fog,
-rippled reflections, multi-part enemy figures. Cards, enemies and relics
-are data tables (`cards.js`, `enemies.js`, `relics.js`); the river is a
-generated DAG (`map.js`). `tests/bot-sim.mjs` plays whole runs headlessly
-with four policies (400 runs each): random 0.0% wins, greedy 42.8%,
-archetype-current 48.5%, archetype-anchor 54.5%, first-fight win rate
-84–100%. Sound is procedural WebAudio; no assets, no fonts, no network.
+`rng.js`); `render.js` only reads state and draws original painted
+illustrations from `game/assets/` (flooded-market backdrop, ferryman and
+enemy sprites, archetype card art — generated for this game, chroma-keyed
+locally) over an animated tide layer, falling back to the procedural
+canvas market in `art.js` if any image fails to load. Cards, enemies and
+relics are data tables (`cards.js`, `enemies.js`, `relics.js`); the river
+is a generated DAG (`map.js`). `tests/bot-sim.mjs` plays whole runs
+headlessly with four policies (400 runs each): random 0.0% wins, greedy
+42.8%, archetype-current 48.5%, archetype-anchor 54.5%, first-fight win
+rate 84–100%. Sound is procedural WebAudio; assets are local files, no
+fonts, no network.
 
 ---
 

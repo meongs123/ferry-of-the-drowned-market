@@ -6,7 +6,7 @@ import { availableNodes, buyShopCard, buyShopRelic, createRun, enterNode, finish
   removeDeckCard, restHeal, restUpgrade, rollEvent, rollShopStock, runSummary,
   startNodeCombat, takeRelic, takeRewardCard } from './run.js';
 import { RELIC_DEFINITIONS } from './relics.js';
-import { renderGame, VIEW_H, VIEW_W } from './render.js';
+import { PLAY_ZONE, renderGame, VIEW_H, VIEW_W } from './render.js';
 import { isMuted, playSound, setMuted } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -25,6 +25,8 @@ const ui = {
   overlayScroll: 0, overlayMaxScroll: 0,
   paused: false, muted: false, showHelp: false, message: null, messageUntil: 0,
   floaters: [], playerFlash: 0, tutorialFight: true, fightsStarted: 0,
+  // v3 presentation/input only: card drag, tide-flip animation, tutorial panel.
+  drag: null, tideAnim: null, prevTide: null, tutorialDismissed: false,
 };
 let hitboxes = [];
 let viewScale = 1, viewOffsetX = 0, viewOffsetY = 0;
@@ -55,10 +57,11 @@ function startCombatAtNode(node) {
   ui.selectedCard = null;
   ui.selectedTarget = livingEnemies(ui.combat)[0]?.uid ?? null;
   ui.fightsStarted++;
+  ui.drag = null; ui.tideAnim = null; ui.prevTide = ui.combat.tide;
   drainEvents(ui.combat);
   if (node.type === 'boss') { playSound.bell(); announce('☠ The Undertaker of Boats measures your hull…', 5); }
   else if (node.type === 'elite') announce('👑 Elite! Win a relic — or feed the tax barge.', 4.5);
-  else if (ui.fightsStarted === 1) announce('🌊 HIGH TIDE: play the lit ▲ face of a card. Click a card, then Play.', 6);
+  else if (ui.fightsStarted === 1) announce('🌊 HIGH TIDE: drag a card onto an enemy — the lit ▲ face fires.', 6);
 }
 function afterCombatIfOver() {
   const combat = ui.combat;
@@ -95,7 +98,14 @@ function spawnFloatersFromEvents() {
     else if (event.type === 'heal') ui.floaters.push({ text: `+${event.amount} ♥`, x: 238, y: 320, age: 0, size: 30, color: '#a8e6c9' });
     else if (event.type === 'card') playSound.card();
     else if (event.type === 'ballast') { playSound.ballast(); announce(`⚓ Ballast overboard. Next tide: ${event.nextTide.toUpperCase()}${event.blockGain ? ` · +${event.blockGain} Block` : ''}`, 3.5); }
-    else if (event.type === 'tide') playSound.tide();
+    else if (event.type === 'tide') {
+      playSound.tide();
+      // Render-only sweep + banner when the water actually flips (a ballast
+      // hold keeps the tide, so no animation). Input is never blocked.
+      if (ui.prevTide && event.tide !== ui.prevTide)
+        ui.tideAnim = { tide: event.tide, start: performance.now() / 1000 };
+      ui.prevTide = event.tide;
+    }
     else if (event.type === 'phase') { playSound.bell(); announce('🫧 PHASE 2 — SINKING! Ballast a Weight 2+ card every turn or take damage.', 6); }
     else if (event.type === 'junk') announce(`🗑 ${event.from} filed junk into your discard pile.`, 3.5);
     else if (event.type === 'steal') announce('🔦 Your lantern dims: −1 Energy this turn.', 3.5);
@@ -106,20 +116,20 @@ function spawnFloatersFromEvents() {
 function tutorialHintForTurn() {
   if (!ui.tutorialFight || ui.fightsStarted !== 1 || !ui.combat) return;
   if (ui.combat.turn === 2) announce('🏖 The tide flipped! Now the ▼ LOW faces are lit. Same cards, other side.', 6);
-  else if (ui.combat.turn === 3) {
+  else if (ui.combat.turn === 3)
     announce('⚓ Try Drop as Ballast (B): dump your worst card and choose the next tide.', 6);
-    ui.tutorialFight = false;
-  }
 }
 function doPlaySelected() {
-  if (ui.selectedCard === null || !ui.combat) return;
+  if (ui.selectedCard === null || !ui.combat) return false;
   if (playCard(ui.combat, ui.selectedCard, ui.selectedTarget)) {
     ui.selectedCard = null;
     spawnFloatersFromEvents();
     if (ui.selectedTarget !== null && !livingEnemies(ui.combat).some(e => e.uid === ui.selectedTarget))
       ui.selectedTarget = livingEnemies(ui.combat)[0]?.uid ?? null;
     afterCombatIfOver();
+    return true;
   }
+  return false;
 }
 function doBallast(choice) {
   if (ui.selectedCard === null || !ui.combat) { announce('Select a card first, then drop it as ballast.', 3); return; }
@@ -145,8 +155,9 @@ const ACTIONS = {
   viewPile(pile) { ui.overlay = 'pile'; ui.overlayData = pile; ui.overlayScroll = 0; },
   closeOverlay() { ui.overlay = null; ui.overlayScroll = 0; },
   resume() { ui.paused = false; },
-  abandonRun() { ui.paused = false; ui.run = createRun(Math.floor(Math.random() * 900000) + 1000); ui.combat = null; ui.screen = 'title'; },
-  newRun() { ui.run = createRun(Math.floor(Math.random() * 900000) + 1000); ui.combat = null; ui.fightsStarted = 0; ui.tutorialFight = true; ui.screen = 'title'; },
+  abandonRun() { ui.paused = false; ui.run = createRun(Math.floor(Math.random() * 900000) + 1000); ui.combat = null; ui.fightsStarted = 0; ui.tutorialDismissed = false; ui.drag = null; ui.tideAnim = null; ui.screen = 'title'; },
+  newRun() { ui.run = createRun(Math.floor(Math.random() * 900000) + 1000); ui.combat = null; ui.fightsStarted = 0; ui.tutorialFight = true; ui.tutorialDismissed = false; ui.drag = null; ui.tideAnim = null; ui.screen = 'title'; },
+  closeTutorial() { ui.tutorialDismissed = true; },
   mapNode(nodeId) {
     const node = enterNode(ui.run, nodeId);
     playSound.card();
@@ -188,9 +199,31 @@ function toViewCoords(event) {
   const py = (event.clientY - rect.top) * (canvas.height / rect.height);
   return { x: (px - viewOffsetX) / viewScale, y: (py - viewOffsetY) / viewScale };
 }
+function enemyUidAt(point) {
+  for (let i = hitboxes.length - 1; i >= 0; i--) {
+    const hit = hitboxes[i];
+    if (hit.action === 'targetEnemy'
+      && point.x >= hit.x && point.x <= hit.x + hit.w && point.y >= hit.y && point.y <= hit.y + hit.h)
+      return hit.data;
+  }
+  return null;
+}
+function inPlayZone(point) {
+  return point.x >= PLAY_ZONE.x && point.x <= PLAY_ZONE.x + PLAY_ZONE.w
+    && point.y >= PLAY_ZONE.y && point.y <= PLAY_ZONE.y + PLAY_ZONE.h;
+}
 canvas.addEventListener('pointermove', (event) => {
   ui.mouse = toViewCoords(event);
   ui.hoverCard = null; ui.tooltip = null;
+  if (ui.drag) {
+    const drag = ui.drag;
+    drag.x = ui.mouse.x; drag.y = ui.mouse.y;
+    if (Math.hypot(ui.mouse.x - drag.startX, ui.mouse.y - drag.startY) > 9) drag.active = true;
+    drag.targetUid = enemyUidAt(ui.mouse);
+    drag.overZone = inPlayZone(ui.mouse) || drag.targetUid !== null;
+    return;
+  }
+  if (ui.overlay) return;
   for (let i = hitboxes.length - 1; i >= 0; i--) {
     const hit = hitboxes[i];
     if (ui.mouse.x >= hit.x && ui.mouse.x <= hit.x + hit.w && ui.mouse.y >= hit.y && ui.mouse.y <= hit.y + hit.h) {
@@ -230,6 +263,16 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   const hit = hitAt(point);
+  // A press on a hand card starts a potential drag and selects the card at
+  // once (lift + Play/Ballast panel). A plain click still toggles selection
+  // on release; dragging past 9px lifts the card onto the cursor instead.
+  if (hit && hit.action === 'card' && ui.screen === 'combat' && !ui.paused && !ui.showHelp) {
+    ui.drag = { index: hit.data, startX: point.x, startY: point.y, x: point.x, y: point.y,
+      active: false, wasSelected: ui.selectedCard === hit.data, targetUid: null, overZone: false };
+    ui.selectedCard = hit.data;
+    playSound.card();
+    return;
+  }
   if (hit) { dispatch(hit.action, hit.data); return; }
   if (ui.screen === 'combat') ui.selectedCard = null;
 });
@@ -242,20 +285,42 @@ canvas.addEventListener('pointermove', (event) => {
     ui.overlayScroll = Math.max(0, Math.min(overlayDrag.startScroll - dy, ui.overlayMaxScroll || 0));
   }
 });
-addEventListener('pointerup', () => {
-  if (!overlayDrag) return;
-  const drag = overlayDrag;
-  overlayDrag = null;
-  if (!drag.moved && ui.overlay) {
-    const hit = hitAt(drag.point);
-    if (hit) dispatch(hit.action, hit.data);
+addEventListener('pointerup', (event) => {
+  if (overlayDrag) {
+    const drag = overlayDrag;
+    overlayDrag = null;
+    if (!drag.moved && ui.overlay) {
+      const hit = hitAt(drag.point);
+      if (hit) dispatch(hit.action, hit.data);
+    }
+    return;
   }
+  if (!ui.drag) return;
+  const drag = ui.drag;
+  ui.drag = null;
+  if (ui.screen !== 'combat' || !ui.combat) return;
+  if (!drag.active) { // plain click: toggle selection, exactly as before
+    if (drag.wasSelected) ui.selectedCard = null;
+    return;
+  }
+  const point = toViewCoords(event);
+  const targetUid = enemyUidAt(point);
+  if (targetUid !== null || inPlayZone(point)) {
+    ui.selectedCard = drag.index;
+    if (targetUid !== null) ui.selectedTarget = targetUid;
+    if (!doPlaySelected())
+      announce('⚠ That face can’t fire now — check the lit tide face and your Energy.', 3.5);
+  }
+  // Released outside the play zone: drag cancelled, card stays selected so
+  // the Play / Ballast panel is still one click away.
 });
+addEventListener('pointercancel', () => { ui.drag = null; });
 addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (key === 'm') { dispatch('toggleMute'); return; }
   if (key === 'escape') {
-    if (ui.overlay) ui.overlay = null;
+    if (ui.drag) ui.drag = null;
+    else if (ui.overlay) ui.overlay = null;
     else if (ui.showHelp) ui.showHelp = false;
     else if (ui.screen !== 'title') ui.paused = !ui.paused;
     return;
@@ -269,8 +334,9 @@ addEventListener('keydown', (event) => {
     else if (key === 'end') ui.overlayScroll = ui.overlayMaxScroll || 0;
     return;
   }
-  if (ui.paused || ui.overlay) return;
+  if (ui.paused || ui.overlay || ui.drag) return;
   if (ui.screen === 'title' && (key === 'enter' || key === ' ')) { dispatch('startRun'); return; }
+  if (ui.screen === 'end' && (key === 'enter' || key === ' ')) { event.preventDefault(); dispatch('newRun'); return; }
   if (ui.screen !== 'combat') return;
   if ((key >= '1' && key <= '9') || key === '0') {
     const index = key === '0' ? 9 : Number(key) - 1;
@@ -289,6 +355,7 @@ addEventListener('keydown', (event) => {
 // ---- screenshot staging: rich deterministic states, no debug UI ----
 function stageScreenshot(shot) {
   const run = ui.run;
+  ui.tutorialDismissed = true; // staged frames stay clean; ?shot=tutorial reopens it
   run.relics = ['tide_bell', 'ballast_stone', 'oar_of_office'];
   run.gold = 148; run.hp = 58; run.floor = 4;
   run.deck = ['oar_strike','bilge_guard','drop_anchor','read_current','floodgate','iron_hull',
@@ -330,7 +397,15 @@ function stageScreenshot(shot) {
     ui.screen = 'map';
     ui.overlay = 'deck';
     ui.overlayScroll = 99999; // clamped to max by the renderer
-  } else { // combat (cover)
+  } else if (shot === 'end') {
+    // QC staging only (not in shots.json): polished run summary.
+    run.won = true; run.floor = 8; run.hp = 34;
+    ui.summary = { seed: run.seed, won: true, floor: 8, hp: 34, gold: run.gold,
+      deckSize: run.deck.length, relics: run.relics.slice(),
+      archCount: { current: 4, anchor: 3, cargo: 3, starter: 2, junk: 0 }, fightsWon: 8 };
+    ui.screen = 'end';
+  } else { // combat (cover); ?shot=tutorial|drag|tide restage it for QC
+    if (shot === 'tutorial') { ui.fightsStarted = 1; ui.tutorialDismissed = false; }
     ui.node = run.map.floors[4][1];
     ui.combat = createCombat({ deck: run.deck, hp: 58, maxHp: 72, relics: run.relics,
       enemyIds: ['widow','dock_brute'], rng: run.rng, floor: 4 });
@@ -344,7 +419,15 @@ function stageScreenshot(shot) {
     ui.selectedTarget = 0;
     ui.hoverCard = 0;
     announce('🌊 HIGH TIDE — the lit face fires. Drop ballast to pick the next tide.', 999);
+    if (shot === 'drag') {
+      ui.selectedCard = 0;
+      ui.drag = { index: 0, startX: 430, startY: 590, x: 800, y: 330,
+        active: true, wasSelected: false, targetUid: 0, overZone: true };
+    } else if (shot === 'tide') {
+      ui.tideAnim = { tide: 'high', start: performance.now() / 1000 - 0.45 };
+    }
   }
+  ui.prevTide = ui.combat ? ui.combat.tide : null;
   drainEvents(ui.combat || { events: [] });
 }
 if (params.get('shot')) stageScreenshot(params.get('shot'));
@@ -357,6 +440,8 @@ function frame(now) {
   if (ui.message && time > ui.messageUntil) ui.message = null;
   ui.floaters = ui.floaters.filter(f => (f.age += dt) < 1.2);
   ui.playerFlash = Math.max(0, ui.playerFlash - dt * 2.4);
+  if (ui.tideAnim && time - ui.tideAnim.start > 1.5) ui.tideAnim = null;
+  canvas.style.cursor = ui.drag?.active ? 'grabbing' : '';
   if (ui.combat) for (const e of ui.combat.enemies) e.flash = Math.max(0, (e.flash || 0) - dt * 2.6);
   ctx.fillStyle = '#0a0e1a';
   ctx.fillRect(0, 0, canvas.width, canvas.height);

@@ -10,8 +10,94 @@ import { drawCardArtIcon, drawCrate, drawDrownedMarketBackground, drawEnemyFigur
   drawFerry, drawHangingLantern, roundedRect } from './art.js';
 
 export const VIEW_W = 1280, VIEW_H = 720;
+// Drag-and-drop play zone: the stage above the hand (shared with main.js
+// input so the highlighted area is exactly the area that plays the card).
+export const PLAY_ZONE = { x: 156, y: 168, w: 1108, h: 294 };
 const ROLE_COLORS = { attack: '#b8434f', skill: '#2e8c84', power: '#7a4a9c', curse: '#6a6f78' };
 const FONT = 'Georgia, "Times New Roman", serif';
+
+// ---- painted assets (game/assets/, local files, offline file:// safe) ----
+// Original illustrations generated for this game. Every draw site falls back
+// to the procedural canvas art in art.js if an image is missing or still
+// loading, so a broken asset can never crash or blank the game.
+const ASSET_FILES = {
+  bg: 'bg-market.jpg', ferryman: 'ferryman.png',
+  eel_clerk: 'eel_clerk.png', lantern_thief: 'lantern_thief.png',
+  mimic_crate: 'mimic_crate.png', auctioneer: 'auctioneer.png',
+  dock_brute: 'dock_brute.png', widow: 'widow.png',
+  paper_crane: 'paper_crane.png', tax_collector: 'tax_collector.png',
+  undertaker: 'undertaker.png',
+  'card-current': 'card-current.jpg', 'card-anchor': 'card-anchor.jpg',
+  'card-cargo': 'card-cargo.jpg',
+};
+const assets = {};
+for (const [key, file] of Object.entries(ASSET_FILES)) {
+  const img = new Image();
+  const entry = { img, ok: false };
+  img.onload = () => { entry.ok = img.naturalWidth > 0; };
+  img.onerror = () => { entry.ok = false; };
+  try { img.src = new URL(`../assets/${file}`, import.meta.url).href; }
+  catch { img.src = `assets/${file}`; }
+  assets[key] = entry;
+}
+const assetOk = key => !!(assets[key] && assets[key].ok);
+// Painted market backdrop + animated tide tint/ripples below the waterline,
+// so HIGH vs LOW still visibly moves the water over the static painting.
+function drawPaintedBackground(ctx, waterY, time, dim = 0) {
+  if (!assetOk('bg')) { drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, waterY, time); return; }
+  ctx.drawImage(assets.bg.img, 0, 0, VIEW_W, VIEW_H);
+  const high = waterY < 482;
+  const g = ctx.createLinearGradient(0, waterY - 30, 0, VIEW_H);
+  g.addColorStop(0, high ? 'rgba(40,130,180,0.10)' : 'rgba(190,130,50,0.10)');
+  g.addColorStop(1, high ? 'rgba(10,50,90,0.42)' : 'rgba(70,45,15,0.42)');
+  ctx.fillStyle = g; ctx.fillRect(0, waterY - 30, VIEW_W, VIEW_H - waterY + 30);
+  ctx.strokeStyle = 'rgba(220,245,255,0.35)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    const ry = waterY + 18 + i * 30;
+    if (ry > VIEW_H - 8) break;
+    const off = Math.sin(time * 1.3 + i * 1.7) * 26;
+    ctx.beginPath();
+    for (let x = -40; x <= VIEW_W + 40; x += 46) {
+      const yy = ry + Math.sin(x * 0.018 + time * 2 + i) * 3;
+      if (x === -40) ctx.moveTo(x + off, yy); else ctx.lineTo(x + off, yy);
+    }
+    ctx.globalAlpha = 0.16 + 0.1 * Math.sin(time + i * 2.1);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (dim > 0) { ctx.fillStyle = `rgba(6,10,20,${dim})`; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
+}
+// White-silhouette tint cache for hit flashes.
+const tintCache = {};
+function tintedSprite(key) {
+  if (tintCache[key]) return tintCache[key];
+  const img = assets[key].img;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  tintCache[key] = c;
+  return c;
+}
+// Draw a painted sprite standing with its feet at bottomY, height targetH.
+// Returns false when the asset is unavailable (caller draws canvas fallback).
+function drawSprite(ctx, key, cx, bottomY, targetH, flash = 0, bob = 0) {
+  if (!assetOk(key)) return false;
+  const img = assets[key].img;
+  const w = targetH * img.naturalWidth / img.naturalHeight;
+  const x = cx - w / 2, y = bottomY - targetH + bob;
+  ctx.fillStyle = 'rgba(4,10,18,0.45)';
+  ctx.beginPath(); ctx.ellipse(cx, bottomY + 6, w * 0.36, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.drawImage(img, x, y, w, targetH);
+  if (flash > 0.02) {
+    ctx.save(); ctx.globalAlpha = Math.min(0.85, flash);
+    ctx.drawImage(tintedSprite(key), x, y, w, targetH);
+    ctx.restore();
+  }
+  return true;
+}
 
 function text(ctx, str, x, y, size, color = '#f2ead2', align = 'center', weight = 'bold') {
   ctx.font = `${weight} ${size}px ${FONT}`;
@@ -85,17 +171,32 @@ export function drawCard(ctx, card, x, y, w, h, tide, opts = {}) {
   ctx.font = `bold ${nameSize}px ${FONT}`;
   while (ctx.measureText(name).width > W - 26 && nameSize > 11) { nameSize -= 0.5; ctx.font = `bold ${nameSize}px ${FONT}`; }
   text(ctx, name, W / 2, 27, nameSize, '#fff6e0');
+  ctx.fillStyle = 'rgba(14,16,26,0.72)';
+  roundedRect(ctx, W - 16 - Math.max(1, def.weight) * 21 - 4, 47, Math.max(1, def.weight) * 21 + 10, 25, 8); ctx.fill();
+  for (let i = 0; i < def.weight; i++) drawCrate(ctx, W - 30 - i * 21, 50, 19, '#c08a4e');
+  if (def.weight === 0) text(ctx, 'light', W - 26, 60, 12, '#e8dcc0');
+  // painted archetype art strip (current/anchor/cargo); starter/junk keep
+  // their procedural icon so curses still read as different at a glance
+  const artKey = `card-${def.arch}`;
+  ctx.save();
+  roundedRect(ctx, 9, 46, W - 18, 56, 9); ctx.clip();
+  if (assetOk(artKey)) {
+    const img = assets[artKey].img;
+    const scale = Math.max((W - 18) / img.naturalWidth, 56 / img.naturalHeight);
+    const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+    ctx.drawImage(img, 9 + (W - 18 - dw) / 2, 46 + (56 - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = 'rgba(220,200,160,0.65)'; ctx.fillRect(9, 46, W - 18, 56);
+    drawCardArtIcon(ctx, def.art, W / 2, 74, 1.05);
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(90,64,28,0.9)'; ctx.lineWidth = 2;
+  roundedRect(ctx, 9, 46, W - 18, 56, 9); ctx.stroke();
   const orb = ctx.createRadialGradient(20, 58, 3, 22, 60, 19);
   orb.addColorStop(0, '#ffe9b0'); orb.addColorStop(1, '#e07b2a');
   ctx.fillStyle = orb; ctx.beginPath(); ctx.arc(22, 60, 17, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#7a4a10'; ctx.lineWidth = 2.4; ctx.stroke();
   text(ctx, String(cardCost(card)), 22, 61, 21, '#3a2008');
-  for (let i = 0; i < def.weight; i++) drawCrate(ctx, W - 30 - i * 21, 48, 19, '#96683c');
-  if (def.weight === 0) text(ctx, 'light', W - 22, 58, 12, '#8a7460');
-  ctx.fillStyle = 'rgba(220,200,160,0.65)'; roundedRect(ctx, W / 2 - 30, 46, 60, 54, 9); ctx.fill();
-  ctx.strokeStyle = 'rgba(140,110,60,0.8)'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.8;
-  roundedRect(ctx, W / 2 - 30, 46, 60, 54, 9); ctx.stroke(); ctx.setLineDash([]);
-  drawCardArtIcon(ctx, def.art, W / 2, 73, 1.05);
   const faces = [
     { tide: 'high', label: '▲ HIGH', color: '#1d6e8c', bg: 'rgba(70,160,200,0.30)' },
     { tide: 'low', label: '▼ LOW', color: '#8c5a1d', bg: 'rgba(220,170,80,0.32)' },
@@ -103,10 +204,21 @@ export function drawCard(ctx, card, x, y, w, h, tide, opts = {}) {
   faces.forEach((face, i) => {
     const fy = 108 + i * 56;
     const active = tide === face.tide;
+    // opts.glow (0..1, tide-flip animation): the newly lit face flashes so
+    // the eye lands on the face that just switched on.
+    const glow = active ? Math.max(0, Math.min(1, opts.glow || 0)) : 0;
+    if (glow > 0) {
+      ctx.save();
+      ctx.globalAlpha = glow * 0.85;
+      ctx.shadowColor = face.color; ctx.shadowBlur = 22 * glow;
+      ctx.fillStyle = face.bg;
+      roundedRect(ctx, 7, fy - 2, W - 14, 56, 9); ctx.fill();
+      ctx.restore();
+    }
     ctx.fillStyle = active ? face.bg : 'rgba(160,145,115,0.20)';
     roundedRect(ctx, 9, fy, W - 18, 52, 8); ctx.fill();
     ctx.strokeStyle = active ? face.color : 'rgba(130,115,85,0.55)';
-    ctx.lineWidth = active ? 3.2 : 1.6;
+    ctx.lineWidth = active ? 3.2 + glow * 2.4 : 1.6;
     roundedRect(ctx, 9, fy, W - 18, 52, 8); ctx.stroke();
     text(ctx, face.label, 40, fy + 12, 14.5, active ? face.color : '#9a8a6e');
     if (active) text(ctx, '● NOW', W - 34, fy + 12, 13.5, face.color);
@@ -151,41 +263,46 @@ function drawTopBar(ctx, hits, ui) {
   });
   button(ctx, hits, VIEW_W - 196, 8, 86, 38, 'Deck', 'viewDeck', null, { size: 18 });
   button(ctx, hits, VIEW_W - 100, 8, 86, 38, ui.muted ? '🔇 M' : '🔊 M', 'toggleMute', null, { size: 18 });
-  if (ui.tooltip) {
-    const tw = 340, tx = Math.min(ui.mouse.x, VIEW_W - tw - 12);
-    panel(ctx, tx, 60, tw, 78);
-    wrapText(ctx, ui.tooltip, tx + tw / 2, 88, tw - 24, 16.5, '#f2ead2', 20, 3);
-  }
+}
+// Tooltip on the top layer, beside the cursor (top-bar icons and the combat
+// relic tray both feed it), clamped inside the view.
+function drawTooltip(ctx, ui) {
+  if (!ui.tooltip || ui.overlay) return;
+  const tw = 340;
+  const tx = Math.max(8, Math.min(ui.mouse.x - 20, VIEW_W - tw - 12));
+  const ty = ui.mouse.y < 70 ? 60 : Math.min(ui.mouse.y + 22, VIEW_H - 92);
+  panel(ctx, tx, ty, tw, 78, 'rgba(14,18,32,0.96)');
+  wrapText(ctx, ui.tooltip, tx + tw / 2, ty + 28, tw - 24, 16.5, '#f2ead2', 20, 3);
 }
 // Combat header: the game title at cover-thumbnail size (auto-fit, gold on
 // dark) beside the tide banner, so every combat frame names the game and
 // the HIGH/LOW TIDE hook stays dominant.
 function drawTideBanner(ctx, combat, time) {
   const high = combat.tide === 'high';
-  const cy = 94;
-  panel(ctx, 14, cy - 34, 792, 68, 'rgba(12,16,30,0.92)', '#c9a13c');
+  const cy = 86;
+  panel(ctx, 14, cy - 28, 792, 56, 'rgba(12,16,30,0.92)', '#c9a13c');
   const title = 'FERRY OF THE DROWNED MARKET';
-  let titleSize = 52;
+  let titleSize = 44;
   ctx.font = `bold ${titleSize}px ${FONT}`;
   while (ctx.measureText(title).width > 756 && titleSize > 30) {
     titleSize -= 1; ctx.font = `bold ${titleSize}px ${FONT}`;
   }
   text(ctx, title, 410, cy + 1, titleSize, '#ffd76a');
   const tx = 818, tw = 448;
-  panel(ctx, tx, cy - 34, tw, 68, high ? 'rgba(16,52,74,0.94)' : 'rgba(66,44,16,0.94)',
+  panel(ctx, tx, cy - 28, tw, 56, high ? 'rgba(16,52,74,0.94)' : 'rgba(66,44,16,0.94)',
     high ? '#5cc4e8' : '#e8b84e');
-  text(ctx, high ? '🌊 HIGH TIDE' : '🏖 LOW TIDE', tx + 142, cy - 9, 33, high ? '#bdeaff' : '#ffe2a0');
-  text(ctx, `next: ${combat.nextTide.toUpperCase()} · turn ${combat.turn}`, tx + 142, cy + 20, 16.5, '#d8e2f2');
+  text(ctx, high ? '🌊 HIGH TIDE' : '🏖 LOW TIDE', tx + 142, cy - 8, 31, high ? '#bdeaff' : '#ffe2a0');
+  text(ctx, `next: ${combat.nextTide.toUpperCase()} · turn ${combat.turn}`, tx + 142, cy + 17, 16, '#d8e2f2');
   const gx = tx + 296, gw = 132;
   ctx.strokeStyle = '#d8e2f2'; ctx.lineWidth = 2.4;
-  roundedRect(ctx, gx, cy - 24, gw, 48, 8); ctx.stroke();
+  roundedRect(ctx, gx, cy - 20, gw, 40, 8); ctx.stroke();
   const level = high ? 0.82 : 0.3, waveOff = Math.sin(time * 2.2) * 4;
   ctx.fillStyle = high ? 'rgba(70,170,220,0.85)' : 'rgba(220,170,80,0.85)';
   ctx.beginPath();
-  ctx.moveTo(gx + 3, cy + 21);
-  ctx.lineTo(gx + 3, cy + 21 - 42 * level + waveOff * 0.4);
-  ctx.quadraticCurveTo(gx + gw / 2, cy + 13 - 42 * level - waveOff, gx + gw - 3, cy + 21 - 42 * level + waveOff * 0.4);
-  ctx.lineTo(gx + gw - 3, cy + 21); ctx.closePath(); ctx.fill();
+  ctx.moveTo(gx + 3, cy + 17);
+  ctx.lineTo(gx + 3, cy + 17 - 34 * level + waveOff * 0.4);
+  ctx.quadraticCurveTo(gx + gw / 2, cy + 10 - 34 * level - waveOff, gx + gw - 3, cy + 17 - 34 * level + waveOff * 0.4);
+  ctx.lineTo(gx + gw - 3, cy + 17); ctx.closePath(); ctx.fill();
   text(ctx, high ? '▲▲' : '▼', gx + gw / 2, cy + 2, 19, '#ffffff');
 }
 function drawHealthBar(ctx, x, y, w, hp, maxHp, block) {
@@ -221,15 +338,147 @@ function statusChips(ctx, x, y, statuses, maxWidth = Infinity) {
   return cy - y + 25;
 }
 
+// ---- combat helpers: drag zone, relic tray, tutorial, tide sweep ----
+// Highlighted drop area while a card is being dragged; brighter + labelled
+// when the cursor is inside it (release = play, release outside = cancel).
+function drawPlayZone(ctx, ui, time) {
+  if (!ui.drag?.active) return;
+  const z = PLAY_ZONE, hot = ui.drag.overZone;
+  ctx.fillStyle = hot ? 'rgba(92,196,232,0.20)' : 'rgba(92,196,232,0.08)';
+  roundedRect(ctx, z.x, z.y, z.w, z.h, 18); ctx.fill();
+  ctx.strokeStyle = hot ? '#ffe98a' : 'rgba(140,210,240,0.8)';
+  ctx.lineWidth = hot ? 4 : 2.6;
+  ctx.setLineDash([14, 9]); ctx.lineDashOffset = -time * 36;
+  roundedRect(ctx, z.x, z.y, z.w, z.h, 18); ctx.stroke();
+  ctx.setLineDash([]);
+  const label = hot ? '▶ RELEASE TO PLAY' : '▶ DROP ON AN ENEMY TO PLAY';
+  ctx.font = `bold 18px ${FONT}`;
+  const lw = ctx.measureText(label).width + 30;
+  ctx.fillStyle = hot ? 'rgba(120,86,10,0.94)' : 'rgba(14,34,52,0.92)';
+  roundedRect(ctx, z.x + 14, z.y + 12, lw, 36, 10); ctx.fill();
+  ctx.strokeStyle = hot ? '#ffe98a' : '#5cc4e8'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, label, z.x + 14 + lw / 2, z.y + 31, 18, hot ? '#fff3c4' : '#bdeaff');
+}
+// Owned relics as a named tray on the left edge (icon + name, hover for the
+// full rule). Empty ghost slots when the run has none yet. Sized to end
+// above the high-tide HP bar (y466); overflow stays hoverable in the top bar.
+function drawRelicTray(ctx, hits, ui) {
+  const relics = ui.run.relics;
+  const x = 10, y = 318, w = 172, rowH = 28;
+  const shown = relics.length > 4 ? 3 : relics.length;
+  const rows = relics.length ? shown + (relics.length > shown ? 1 : 0) : 3;
+  const h = 24 + rows * rowH + 6;
+  panel(ctx, x, y, w, h, 'rgba(14,18,32,0.90)');
+  text(ctx, `⚜ RELICS ${relics.length}`, x + w / 2, y + 14, 15, '#ffd76a');
+  if (!relics.length) {
+    for (let i = 0; i < 3; i++) {
+      const ry = y + 24 + i * rowH;
+      ctx.save(); ctx.globalAlpha = 0.45;
+      ctx.strokeStyle = '#8a94aa'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 5]);
+      roundedRect(ctx, x + 10, ry + 3, w - 20, rowH - 7, 8); ctx.stroke(); ctx.setLineDash([]);
+      text(ctx, '· empty slot ·', x + w / 2, ry + rowH / 2, 13.5, '#aebad4');
+      ctx.restore();
+    }
+    return;
+  }
+  relics.slice(0, shown).forEach((relicId, i) => {
+    const ry = y + 24 + i * rowH;
+    ctx.fillStyle = 'rgba(44,58,94,0.85)';
+    roundedRect(ctx, x + 8, ry + 2, w - 16, rowH - 5, 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(201,161,60,0.8)'; ctx.lineWidth = 1.6; ctx.stroke();
+    drawCardArtIcon(ctx, RELIC_DEFINITIONS[relicId].art, x + 27, ry + rowH / 2 - 1, 0.55);
+    let nameSize = 14;
+    const name = RELIC_DEFINITIONS[relicId].name;
+    ctx.font = `bold ${nameSize}px ${FONT}`;
+    while (ctx.measureText(name).width > w - 58 && nameSize > 10.5) {
+      nameSize -= 0.5; ctx.font = `bold ${nameSize}px ${FONT}`;
+    }
+    text(ctx, name, x + 46, ry + rowH / 2, nameSize, '#f2ead2', 'left');
+    hits.push({ x: x + 8, y: ry + 2, w: w - 16, h: rowH - 5, action: 'relicInfo', data: relicId, hoverOnly: true });
+  });
+  if (relics.length > shown)
+    text(ctx, `+${relics.length - shown} more — hover top icons`, x + w / 2, y + 24 + shown * rowH + rowH / 2, 13, '#aebad4');
+}
+// First-fight tutorial: three steps in the free water left of the enemies.
+// Visual only (close button is its sole hitbox), so it never blocks a drag
+// drop or a click; the selected-card panel draws over its lower edge.
+function drawTutorialPanel(ctx, hits, ui) {
+  if (ui.fightsStarted !== 1 || ui.tutorialDismissed) return;
+  const x = 330, y = 182, w = 302, h = 116;
+  panel(ctx, x, y, w, h, 'rgba(12,26,40,0.94)', '#5cc4e8');
+  text(ctx, '🧭 FIRST CROSSING', x + 16, y + 21, 17.5, '#bdeaff', 'left');
+  const steps = [
+    '1 🌊 Lit face fires — drag onto an enemy',
+    '2 ⚓ Ballast (B): dump a card, pick the tide',
+    '3 ⚔ Intent is exact — block what it shows',
+  ];
+  steps.forEach((step, i) => {
+    let size = 15.5;
+    ctx.font = `bold ${size}px ${FONT}`;
+    while (ctx.measureText(step).width > w - 30 && size > 12) {
+      size -= 0.5; ctx.font = `bold ${size}px ${FONT}`;
+    }
+    text(ctx, step, x + 16, y + 50 + i * 24, size, '#e8f2ff', 'left');
+  });
+  button(ctx, hits, x + w - 40, y + 8, 32, 32, '✕', 'closeTutorial', null, { size: 16 });
+}
+// Tide flip: a foam-fronted water sweep across the stage plus a big banner.
+// Purely decorative — registers no hitboxes, input keeps working under it.
+function drawTideSweep(ctx, ui, time, tideAge, tideP) {
+  if (!ui.tideAnim || tideAge >= 1.4) return;
+  const high = ui.tideAnim.tide === 'high';
+  const front = -240 + tideP * (VIEW_W + 480);
+  const alpha = Math.sin(Math.PI * Math.min(1, tideP * 1.05));
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.42;
+  const g = ctx.createLinearGradient(Math.max(0, front - 420), 0, Math.max(1, front), 0);
+  g.addColorStop(0, high ? 'rgba(30,110,160,0)' : 'rgba(180,120,40,0)');
+  g.addColorStop(1, high ? 'rgba(70,180,230,0.95)' : 'rgba(240,190,90,0.95)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(0, VIEW_H);
+  for (let x = 0; x <= front; x += 32)
+    ctx.lineTo(x, 300 + Math.sin(x * 0.02 + time * 9) * 26 + Math.sin(x * 0.005 - time * 4) * 40);
+  ctx.lineTo(Math.max(0, front), VIEW_H);
+  ctx.closePath(); ctx.fill();
+  // foam edge riding the front
+  ctx.globalAlpha = alpha * 0.9;
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let yy = 190; yy <= VIEW_H; yy += 28) {
+    const xx = front + Math.sin(yy * 0.03 + time * 11) * 16;
+    if (yy === 190) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+  }
+  ctx.stroke();
+  ctx.restore();
+  // banner: scales in, holds, fades — centred over the stage, briefly
+  const pop = Math.sin(Math.PI * Math.min(1, tideP * 1.12));
+  const bw = 600 * (0.82 + 0.18 * pop), bh = 116;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, pop * 1.6);
+  panel(ctx, VIEW_W / 2 - bw / 2, 252, bw, bh,
+    high ? 'rgba(10,44,68,0.94)' : 'rgba(58,38,12,0.94)', high ? '#5cc4e8' : '#e8b84e');
+  text(ctx, high ? '🌊 HIGH TIDE' : '🏖 LOW TIDE', VIEW_W / 2, 296, 58, high ? '#bdeaff' : '#ffe2a0');
+  text(ctx, high ? '▲ HIGH faces are lit now' : '▼ LOW faces are lit now',
+    VIEW_W / 2, 340, 20, '#e8f2ff');
+  ctx.restore();
+}
+
 // ---- combat screen ----
 function drawCombatScreen(ctx, hits, ui, time) {
   const combat = ui.combat, p = combat.player;
   const waterY = waterLineForTide(combat.tide, time);
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, waterY, time);
+  // tide-flip animation progress (render-only; set by main.js on flip)
+  const tideAge = ui.tideAnim ? time - ui.tideAnim.start : Infinity;
+  const tideP = Math.max(0, Math.min(1, tideAge / 1.4));
+  const tideGlow = tideAge < 1.4 ? Math.sin(Math.PI * Math.min(1, tideP * 1.12)) : 0;
+  drawPaintedBackground(ctx, waterY, time);
   drawTopBar(ctx, hits, ui);
   drawTideBanner(ctx, combat, time);
   // ferry (left) floats with the tide; its plate stays clear of the hand zone
-  drawFerry(ctx, 238, waterY - 58, 0.92, time, ui.playerFlash);
+  if (!drawSprite(ctx, 'ferryman', 272, waterY + 36, 278,
+      Math.max(0, ui.playerFlash || 0), Math.sin(time * 1.5) * 4))
+    drawFerry(ctx, 238, waterY - 58, 0.92, time, ui.playerFlash);
   drawHealthBar(ctx, 64, waterY + 14, 216, p.hp, p.maxHp, p.block);
   const pStatuses = [];
   if (p.anchored) pStatuses.push(['⚓ Anchored', '#bdeaff']);
@@ -252,6 +501,8 @@ function drawCombatScreen(ctx, hits, ui, time) {
     const isBoss = enemy.id === 'undertaker';
     const scale = isBoss ? 0.78 : 0.94;
     const ey = 362;
+    const spriteH = isBoss ? 268 : alive.length === 1 ? 252 : 252;
+    const spriteBottom = isBoss ? 480 : 474;
     // pier posts from the raft down to the waterline (tide moves, pier does not)
     ctx.strokeStyle = '#4c3420'; ctx.lineWidth = 9; ctx.lineCap = 'round';
     for (const px of [ex - 72, ex + 72]) {
@@ -260,23 +511,44 @@ function drawCombatScreen(ctx, hits, ui, time) {
     ctx.strokeStyle = 'rgba(76,52,32,0.75)'; ctx.lineWidth = 6;
     ctx.beginPath(); ctx.moveTo(ex - 72, ey + 78); ctx.lineTo(ex + 72, waterY + 4);
     ctx.moveTo(ex + 72, ey + 78); ctx.lineTo(ex - 72, waterY + 4); ctx.stroke();
-    drawEnemyFigure(ctx, enemy.art, ex, ey, scale, time, Math.max(0, enemy.flash || 0));
+    if (!drawSprite(ctx, enemy.id, ex, spriteBottom, spriteH,
+        Math.max(0, enemy.flash || 0), Math.sin(time * 1.6 + i * 2.1) * 3.5))
+      drawEnemyFigure(ctx, enemy.art, ex, ey, scale, time, Math.max(0, enemy.flash || 0));
     if (ui.selectedTarget === enemy.uid) {
       ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3; ctx.setLineDash([9, 7]);
-      ctx.beginPath(); ctx.ellipse(ex, ey - 56, 104 * scale, 128 * scale, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(ex, spriteBottom - spriteH / 2, spriteH * 0.42, spriteH * 0.54, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
-      text(ctx, '🎯', ex - 116, ey - 96, 24);
+      text(ctx, '🎯', ex - spriteH * 0.46, spriteBottom - spriteH + 16, 24);
+    }
+    if (ui.drag?.active && ui.drag.targetUid === enemy.uid) {
+      // solid pulsing ring on the enemy the dragged card would hit
+      const pulse = 1 + Math.sin(time * 7) * 0.03;
+      ctx.strokeStyle = '#ffe98a'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.ellipse(ex, spriteBottom - spriteH / 2, spriteH * 0.45 * pulse, spriteH * 0.57 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
     }
     hits.push({ x: ex - 110, y: 178, w: 220, h: 272, action: 'targetEnemy', data: enemy.uid });
-    // intent panel lifted clear of the head/face, exact after Rusted + your Wet
+    // Intent panel lifted clear of the head/face, exact after Rusted + your
+    // Wet. Big icon+number summary (auto-shrunk only when 3 enemies crowd
+    // the stage), move name underneath.
     const intent = currentIntent(enemy);
     const summary = intentSummary(intent, enemy.strength, enemy.rusted, p.wet);
-    ctx.font = `bold 23px ${FONT}`;
-    const bw = Math.max(150, ctx.measureText(summary).width + 36);
-    const bx = Math.max(8, Math.min(ex - bw / 2, VIEW_W - bw - 8)), by = 182;
-    panel(ctx, bx, by, bw, 54, 'rgba(52,18,22,0.94)', '#e86a4e');
-    text(ctx, summary, bx + bw / 2, by + 19, 24, '#ffe2d8');
-    text(ctx, intent.label, bx + bw / 2, by + 41, 15.5, '#f2b8a8');
+    const maxBw = alive.length === 1 ? 380 : alive.length === 2 ? 250 : 216;
+    let summarySize = 30;
+    ctx.font = `bold ${summarySize}px ${FONT}`;
+    while (ctx.measureText(summary).width > maxBw - 34 && summarySize > 19) {
+      summarySize -= 1; ctx.font = `bold ${summarySize}px ${FONT}`;
+    }
+    const bw = Math.min(maxBw, Math.max(172, ctx.measureText(summary).width + 40));
+    const bx = Math.max(8, Math.min(ex - bw / 2, VIEW_W - bw - 8)), by = 166;
+    panel(ctx, bx, by, bw, 62, intent.dmg ? 'rgba(64,16,20,0.96)' : 'rgba(40,30,52,0.96)',
+      intent.dmg ? '#ff7a5c' : '#b8a8e8');
+    text(ctx, summary, bx + bw / 2, by + 22, summarySize, '#ffe2d8');
+    let labelSize = 16.5;
+    ctx.font = `bold ${labelSize}px ${FONT}`;
+    while (ctx.measureText(intent.label).width > bw - 18 && labelSize > 12) {
+      labelSize -= 0.5; ctx.font = `bold ${labelSize}px ${FONT}`;
+    }
+    text(ctx, intent.label, bx + bw / 2, by + 48, labelSize, '#f2b8a8');
     const eStatuses = [];
     if (enemy.wet > 0) eStatuses.push([`💧 Wet ${enemy.wet}`, '#7cc4e8']);
     if (enemy.rusted > 0) eStatuses.push([`🦀 Rusted ${enemy.rusted}`, '#e8a86a']);
@@ -310,6 +582,7 @@ function drawCombatScreen(ctx, hits, ui, time) {
     text(ctx, String(count), px + 64, py + 37, 20, '#f2ead2');
     hits.push({ x: px, y: py, w: 128, h: 50, action, data });
   });
+  drawPlayZone(ctx, ui, time);
   // Hand: dynamic overlap inside a safe zone (296..1096) that never reaches
   // END TURN or the screen edge, up to the 10-card hand cap. Each card owns a
   // clickable column; hovered/selected cards lift and draw on top, fully visible.
@@ -323,6 +596,7 @@ function drawCombatScreen(ctx, hits, ui, time) {
   const drawOrder = hand.map((_, i) => i).sort((a, b) =>
     (a === ui.selectedCard ? 2 : a === ui.hoverCard ? 1 : 0)
     - (b === ui.selectedCard ? 2 : b === ui.hoverCard ? 1 : 0));
+  const dragActive = !!(ui.drag && ui.drag.active && hand[ui.drag.index]);
   for (const i of drawOrder) {
     const card = hand[i];
     const cx = startX + i * step;
@@ -330,20 +604,46 @@ function drawCombatScreen(ctx, hits, ui, time) {
     const lift = selected ? 28 : hovered ? 18 : 0;
     const cy = VIEW_H - cardH - 4 - lift;
     const playable = cardCost(card) <= p.energy && !cardFace(card, combat.tide).fx.unplayable;
-    drawCard(ctx, card, cx, cy, cardW, cardH, combat.tide,
-      { selected, dim: !playable && !selected, hotkey: i < 10 ? String((i + 1) % 10) : null });
+    if (dragActive && i === ui.drag.index) {
+      // ghost left in the hand slot while the real card rides the cursor
+      drawCard(ctx, card, cx, VIEW_H - cardH - 4, cardW, cardH, combat.tide, { dim: true });
+      ctx.strokeStyle = 'rgba(255,215,106,0.75)'; ctx.lineWidth = 2.4; ctx.setLineDash([8, 6]);
+      roundedRect(ctx, cx - 3, VIEW_H - cardH - 7, cardW + 6, cardH + 6, 14); ctx.stroke();
+      ctx.setLineDash([]);
+      continue;
+    }
+    if (tideAge < 0.55) {
+      // squeeze-flip: cards turn over to the newly lit face (no mirroring)
+      const sx = Math.max(0.08, Math.abs(Math.cos((tideAge / 0.55) * Math.PI)));
+      ctx.save();
+      ctx.translate(cx + cardW / 2, cy + cardH / 2); ctx.scale(sx, 1);
+      drawCard(ctx, card, -cardW / 2, -cardH / 2, cardW, cardH, combat.tide,
+        { selected, dim: !playable && !selected, glow: tideGlow, hotkey: i < 10 ? String((i + 1) % 10) : null });
+      ctx.restore();
+    } else {
+      drawCard(ctx, card, cx, cy, cardW, cardH, combat.tide,
+        { selected, dim: !playable && !selected, glow: tideGlow, hotkey: i < 10 ? String((i + 1) % 10) : null });
+    }
     const hitW = i < hand.length - 1 ? step : cardW;
     hits.push({ x: cx, y: cy, w: hitW, h: cardH, action: 'card', data: i, hoverCard: i });
   }
   // enemy plates on the top layer, above the hand in both tides
   const chipMaxW = alive.length === 1 ? 360 : alive.length === 2 ? 300 : 216;
   for (const { enemy, ex, eStatuses } of plates) {
-    text(ctx, enemy.name, ex, 382, 20, '#f2ead2');
+    ctx.font = `bold 20px ${FONT}`;
+    const nameW = ctx.measureText(enemy.name).width + 26;
+    ctx.fillStyle = 'rgba(8,11,22,0.82)';
+    roundedRect(ctx, ex - nameW / 2, 368, nameW, 29, 9); ctx.fill();
+    ctx.strokeStyle = 'rgba(201,161,60,0.7)'; ctx.lineWidth = 1.6; ctx.stroke();
+    text(ctx, enemy.name, ex, 383, 20, '#f2ead2');
     drawHealthBar(ctx, ex - 92, 394, 184, enemy.hp, enemy.maxHp, enemy.block);
     statusChips(ctx, ex - chipMaxW / 2, 424, eStatuses, chipMaxW);
   }
+  drawRelicTray(ctx, hits, ui);
+  drawTutorialPanel(ctx, hits, ui);
   // selected-card actions: play / ballast hold / ballast flip
-  if (ui.selectedCard !== null && hand[ui.selectedCard]) {
+  // (hidden mid-drag: releasing in the zone is the play action then)
+  if (!dragActive && ui.selectedCard !== null && hand[ui.selectedCard]) {
     const card = hand[ui.selectedCard];
     const def = cardDefinition(card);
     const ax = VIEW_W / 2 - 330, ay = 300;
@@ -359,6 +659,16 @@ function drawCombatScreen(ctx, hits, ui, time) {
     button(ctx, hits, ax + 438, ay + 40, 204, 38, `${ballastLabel}: flip tide`, 'ballastFlip', null,
       { size: 17, disabled: combat.ballastUsed });
   }
+  // the dragged card rides the cursor, tilted and slightly enlarged
+  if (dragActive) {
+    const card = hand[ui.drag.index];
+    ctx.save();
+    ctx.translate(ui.drag.x, ui.drag.y);
+    ctx.rotate(-0.045);
+    ctx.scale(1.07, 1.07);
+    drawCard(ctx, card, -cardW / 2, -cardH / 2, cardW, cardH, combat.tide, { selected: true });
+    ctx.restore();
+  }
   // ballast hint + end turn (big)
   if (!combat.ballastUsed)
     wrapText(ctx, '⚓ Ballast ready (B)', VIEW_W - 92, 452, 150, 15.5, '#bdeaff', 19, 2);
@@ -367,13 +677,13 @@ function drawCombatScreen(ctx, hits, ui, time) {
   text(ctx, 'Space', VIEW_W - 92, 612, 15, '#aebad4');
   // tutorial / message line (auto-shrinks so long announces fit the panel)
   if (ui.message) {
-    panel(ctx, VIEW_W / 2 - 430, 134, 860, 42, 'rgba(20,34,52,0.92)', '#5cc4e8');
+    panel(ctx, VIEW_W / 2 - 430, 120, 860, 40, 'rgba(20,34,52,0.92)', '#5cc4e8');
     let msgSize = 19;
     ctx.font = `bold ${msgSize}px ${FONT}`;
     while (ctx.measureText(ui.message).width > 828 && msgSize > 13) {
       msgSize -= 0.5; ctx.font = `bold ${msgSize}px ${FONT}`;
     }
-    text(ctx, ui.message, VIEW_W / 2, 156, msgSize, '#dff2ff');
+    text(ctx, ui.message, VIEW_W / 2, 141, msgSize, '#dff2ff');
   }
   // floating damage numbers
   for (const floater of ui.floaters) {
@@ -382,13 +692,16 @@ function drawCombatScreen(ctx, hits, ui, time) {
     text(ctx, floater.text, floater.x, floater.y - floater.age * 56, floater.size || 34, floater.color);
     ctx.globalAlpha = 1;
   }
+  drawTideSweep(ctx, ui, time, tideAge, tideP);
 }
 
 // ---- title screen ----
 function drawTitleScreen(ctx, hits, ui, time) {
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 500, time);
-  drawFerry(ctx, 300, 432, 1.05, time);
-  drawEnemyFigure(ctx, 'undertaker', 1010, 436, 1.0, time);
+  drawPaintedBackground(ctx, 500, time, 0.12);
+  if (!drawSprite(ctx, 'ferryman', 268, 560, 330, 0, Math.sin(time * 1.5) * 4))
+    drawFerry(ctx, 300, 432, 1.05, time);
+  if (!drawSprite(ctx, 'undertaker', 1046, 566, 356, 0, Math.sin(time * 1.3) * 3))
+    drawEnemyFigure(ctx, 'undertaker', 1010, 436, 1.0, time);
   panel(ctx, 290, 84, 700, 252, 'rgba(12,16,30,0.88)');
   text(ctx, 'FERRY OF THE', VIEW_W / 2, 138, 44, '#aebad4');
   text(ctx, 'DROWNED MARKET', VIEW_W / 2, 192, 64, '#ffd76a');
@@ -410,7 +723,7 @@ function drawTitleScreen(ctx, hits, ui, time) {
       '💧 Wet = +2 damage per hit taken. 🦀 Rusted = deals 2 less.',
       '🏷 Marked = next hit deals bonus. ⚓ Anchored = Block survives.',
       '⌨ 1–9,0 select card · Enter play · Space end turn · Esc pause · M mute',
-      'Click an enemy to target it. Click piles to inspect them.',
+      'Drag a card onto an enemy to play it — or click card, then Play.',
     ];
     lines.forEach((line, i) => text(ctx, line, VIEW_W / 2, 212 + i * 38, 20.5, '#e8e2d2'));
     button(ctx, hits, VIEW_W / 2 - 110, 552, 220, 44, 'Close', 'closeHelp', null, { primary: true, size: 20 });
@@ -439,7 +752,7 @@ function labelPill(ctx, str, x, y, size, color, border) {
 }
 function drawMapScreen(ctx, hits, ui, time) {
   const run = ui.run, map = run.map;
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 604, time);
+  drawPaintedBackground(ctx, 604, time);
   // dim veil: the market stays as backdrop, nodes/labels own the foreground
   ctx.fillStyle = 'rgba(6,10,20,0.38)'; ctx.fillRect(0, 54, VIEW_W, VIEW_H - 54);
   drawTopBar(ctx, hits, ui);
@@ -490,7 +803,7 @@ function drawMapScreen(ctx, hits, ui, time) {
 
 // ---- reward / shop / rest / event / end screens ----
 function drawRewardScreen(ctx, hits, ui, time) {
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 540, time);
+  drawPaintedBackground(ctx, 540, time, 0.30);
   drawTopBar(ctx, hits, ui);
   const reward = ui.reward;
   text(ctx, '🎁 SALVAGE', VIEW_W / 2, 104, 42, '#ffd76a');
@@ -513,7 +826,7 @@ function drawRewardScreen(ctx, hits, ui, time) {
   button(ctx, hits, VIEW_W / 2 - 150, 574, 300, 58, 'Skip (+15 🪙)', 'skipReward', null, { size: 22 });
 }
 function drawShopScreen(ctx, hits, ui, time) {
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 540, time);
+  drawPaintedBackground(ctx, 540, time, 0.30);
   drawTopBar(ctx, hits, ui);
   const stock = ui.shop;
   text(ctx, '🏮 NIGHT MARKET', VIEW_W / 2, 100, 40, '#ffd76a');
@@ -542,9 +855,10 @@ function drawShopScreen(ctx, hits, ui, time) {
   button(ctx, hits, VIEW_W - 420, 540, 300, 64, '⛵ Sail on', 'leaveNode', null, { primary: true, size: 25 });
 }
 function drawRestScreen(ctx, hits, ui, time) {
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 500, time);
+  drawPaintedBackground(ctx, 500, time, 0.18);
   drawTopBar(ctx, hits, ui);
-  drawFerry(ctx, 330, 420, 1.0, time);
+  if (!drawSprite(ctx, 'ferryman', 320, 548, 320, 0, Math.sin(time * 1.5) * 4))
+    drawFerry(ctx, 330, 420, 1.0, time);
   text(ctx, '🔥 DRY DOCK', VIEW_W / 2, 104, 42, '#ffd76a');
   text(ctx, 'Tar, rope, and one quiet hour. Choose:', VIEW_W / 2, 148, 20, '#e8e2d2');
   panel(ctx, 620, 210, 470, 300);
@@ -554,7 +868,7 @@ function drawRestScreen(ctx, hits, ui, time) {
   text(ctx, 'Upgraded cards hit harder on both tide faces.', 855, 478, 16.5, '#aebad4');
 }
 function drawEventScreen(ctx, hits, ui, time) {
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, 520, time);
+  drawPaintedBackground(ctx, 520, time, 0.34);
   drawTopBar(ctx, hits, ui);
   const event = ui.event;
   panel(ctx, 290, 120, 700, 440);
@@ -573,25 +887,65 @@ function drawEventScreen(ctx, hits, ui, time) {
 }
 function drawEndScreen(ctx, hits, ui, time) {
   const run = ui.run, summary = ui.summary;
-  drawDrownedMarketBackground(ctx, VIEW_W, VIEW_H, run.won ? 540 : 430, time);
-  if (run.won) drawFerry(ctx, 300, 470, 1.0, time);
-  else drawEnemyFigure(ctx, 'undertaker', 980, 380, 1.05, time);
-  panel(ctx, 330, 96, 620, 430, 'rgba(12,16,30,0.94)');
-  text(ctx, run.won ? '🌅 DAWN CROSSING' : '🫧 THE FERRY SINKS', VIEW_W / 2, 152, 40,
+  drawPaintedBackground(ctx, run.won ? 560 : 430, time, 0.22);
+  if (run.won) {
+    if (!drawSprite(ctx, 'ferryman', 178, 586, 300, 0, Math.sin(time * 1.5) * 4))
+      drawFerry(ctx, 196, 500, 0.92, time);
+  } else if (!drawSprite(ctx, 'undertaker', 1108, 572, 340, 0, Math.sin(time * 1.3) * 3)) {
+    drawEnemyFigure(ctx, 'undertaker', 1090, 400, 1.0, time);
+  }
+  panel(ctx, 290, 64, 700, 492, 'rgba(12,16,30,0.95)');
+  text(ctx, run.won ? '🌅 DAWN CROSSING' : '🫧 THE FERRY SINKS', VIEW_W / 2, 112, 44,
     run.won ? '#ffd76a' : '#ff9a8a');
   wrapText(ctx, run.won
     ? 'The Undertaker tips his hat and rows the other way. The market lights come up one by one.'
     : 'The water takes the manifest, the cargo, and almost you. The lantern floats on without you.',
-    VIEW_W / 2, 202, 540, 19, '#e8e2d2', 25, 3);
-  const rows = [
-    `Seed ${summary.seed} · reached floor ${summary.floor + 1} of 9 · ${summary.fightsWon} fights won`,
-    `Deck ${summary.deckSize} cards — Current ${summary.archCount.current} · Anchor ${summary.archCount.anchor} · Cargo ${summary.archCount.cargo} · junk ${summary.archCount.junk}`,
-    `Relics: ${summary.relics.length ? summary.relics.map(id => RELIC_DEFINITIONS[id].name).join(', ') : 'none'}`,
-    `Hull ${Math.max(0, summary.hp)} HP · ${summary.gold} gold left in the till`,
+    VIEW_W / 2, 152, 620, 18.5, '#e8e2d2', 24, 2);
+  // run statistics as labelled tiles — readable at thumbnail size
+  const tiles = [
+    ['FLOOR REACHED', `${summary.floor + 1} / 9`],
+    ['FIGHTS WON', String(summary.fightsWon)],
+    ['DECK', `${summary.deckSize} cards`],
+    ['GOLD IN TILL', `🪙 ${summary.gold}`],
+    ['HULL', `♥ ${Math.max(0, summary.hp)} / ${run.maxHp}`],
+    ['SEED', String(summary.seed)],
   ];
-  rows.forEach((row, i) => wrapText(ctx, row, VIEW_W / 2, 282 + i * 52, 560, 18.5, '#d8e2f2', 23, 2));
-  button(ctx, hits, VIEW_W / 2 - 190, 556, 380, 68, '⚓ NEW RUN (new seed)', 'newRun', null,
-    { primary: true, size: 25 });
+  const tileW = 206, tileH = 76, gap = 12, gridX = VIEW_W / 2 - (tileW * 3 + gap * 2) / 2;
+  tiles.forEach(([label, value], i) => {
+    const tx = gridX + (i % 3) * (tileW + gap), ty = 196 + Math.floor(i / 3) * (tileH + gap);
+    ctx.fillStyle = 'rgba(30,40,66,0.92)';
+    roundedRect(ctx, tx, ty, tileW, tileH, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(201,161,60,0.65)'; ctx.lineWidth = 1.8; ctx.stroke();
+    text(ctx, label, tx + tileW / 2, ty + 20, 14.5, '#aebad4');
+    text(ctx, value, tx + tileW / 2, ty + 50, 30, '#f2ead2');
+  });
+  text(ctx, `Deck mix — Current ${summary.archCount.current} · Anchor ${summary.archCount.anchor} · Cargo ${summary.archCount.cargo} · Starter ${summary.archCount.starter} · Junk ${summary.archCount.junk}`,
+    VIEW_W / 2, 392, 17, '#d8e2f2');
+  // relics claimed, icon + name; ghost text when the run found none
+  text(ctx, `⚜ RELICS CLAIMED (${summary.relics.length})`, VIEW_W / 2, 428, 16, '#ffd76a');
+  if (summary.relics.length) {
+    const perRow = Math.min(summary.relics.length, 4);
+    summary.relics.slice(0, 8).forEach((relicId, i) => {
+      const rx = VIEW_W / 2 + ((i % perRow) - (perRow - 1) / 2) * 168;
+      const ry = 462 + Math.floor(i / perRow) * 44;
+      ctx.fillStyle = 'rgba(66,44,16,0.92)';
+      roundedRect(ctx, rx - 80, ry - 19, 160, 38, 9); ctx.fill();
+      ctx.strokeStyle = '#e8b84e'; ctx.lineWidth = 1.6; ctx.stroke();
+      drawCardArtIcon(ctx, RELIC_DEFINITIONS[relicId].art, rx - 58, ry, 0.58);
+      let nameSize = 14.5;
+      const name = RELIC_DEFINITIONS[relicId].name;
+      ctx.font = `bold ${nameSize}px ${FONT}`;
+      while (ctx.measureText(name).width > 104 && nameSize > 10.5) {
+        nameSize -= 0.5; ctx.font = `bold ${nameSize}px ${FONT}`;
+      }
+      text(ctx, name, rx - 38, ry, nameSize, '#ffe2a0', 'left');
+    });
+  } else {
+    text(ctx, 'none — elites and the night market carry them', VIEW_W / 2, 462, 16.5, '#8a94aa');
+  }
+  button(ctx, hits, VIEW_W / 2 - 230, 578, 460, 76, '⚓ NEW RUN — NEW SEED', 'newRun', null,
+    { primary: true, size: 29 });
+  text(ctx, 'or press Enter', VIEW_W / 2, 676, 15.5, '#aebad4');
 }
 
 // ---- overlays: pile/deck viewer, card picker, pause ----
@@ -687,5 +1041,6 @@ export function renderGame(ctx, ui, time) {
       'The + version is stronger on both tide faces.');
   }
   if (ui.paused) drawPauseOverlay(ctx, hits, ui);
+  drawTooltip(ctx, ui);
   return hits;
 }
